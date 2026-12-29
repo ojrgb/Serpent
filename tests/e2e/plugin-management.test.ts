@@ -68,7 +68,7 @@ test('installs a library plugin through the settings bridge, then trusts and Saf
 
     const libraryCard = dialog.locator('.plugin-settings-scope-card').filter({ hasText: '资源库插件' });
 
-    await expect(dialog.getByText(/Palette Tools\s*-\s*v/)).toBeVisible({ timeout: 30_000 });
+    await expect(dialog.getByText(/Palette Tools\s*v/)).toBeVisible({ timeout: 30_000 });
     await expect(libraryCard.getByRole('checkbox', { name: '自动更新' })).toHaveCount(0);
     await expect(libraryCard.getByRole('button', { name: '打开插件目录' })).toBeVisible();
     await expect(libraryCard.getByRole('button', { name: '信任', exact: true })).toHaveCount(0);
@@ -85,7 +85,7 @@ test('installs a library plugin through the settings bridge, then trusts and Saf
     await expect(enableToggle).not.toBeChecked();
     await enableRow.click({ force: true });
     await expect(consentDialog).toContainText('Palette Tools');
-    await expect(consentDialog).toContainText('asset.read');
+    await expect(consentDialog).toContainText('读取素材列表与基础信息');
     await consentDialog.locator('.ui-button--primary').click();
     await expect(enableToggle).toBeChecked();
     await expect(enableToggle).toBeEnabled();

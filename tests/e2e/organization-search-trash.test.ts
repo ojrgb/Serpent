@@ -233,6 +233,7 @@ test('organizes, finds, trashes, and restores an imported asset through the UI',
     // The sidebar no longer enumerates tags (REQ-TAG-001); enter the
     // tag-filtered view through the retained 标签过滤 entry instead.
     await window.getByRole('button', { name: '标签', exact: true }).click();
+    await window.getByRole('button', { name: '选择标签', exact: true }).click();
     await window.getByRole('textbox', { name: '标签过滤' }).fill('角色');
     await window.getByRole("option", { name: /角色/ }).click();
     await expect(locateAssetCard(window, 'hero.png')).toBeVisible();
@@ -290,7 +291,7 @@ test('organizes, finds, trashes, and restores an imported asset through the UI',
     await window.getByRole('button', { name: /收藏/ }).click({ button: 'right' });
     await window.getByRole('menuitem', { name: '删除合集' }).click();
     await expect(window.getByRole('button', { name: /收藏/ })).toHaveCount(0);
-    await expect(window.locator('.workspace-notice')).toContainText('合集已删除');
+    await expect(window.locator('.workspace-notice')).toContainText('已删除合集「收藏」');
     await expect(locateAssetCard(window, 'hero.png')).toBeVisible();
 
     await locateAssetCard(window, 'hero.png').click();
@@ -382,6 +383,7 @@ test('organizes, finds, trashes, and restores an imported asset through the UI',
     await window.getByRole('button', { name: '更多', exact: true }).click();
     await chooseStandardOption(window.getByLabel('喜欢过滤'), 'yes');
     await window.getByRole('button', { name: '标签', exact: true }).click();
+    // The tag picker retains the selection mode chosen above.
     await window.getByRole('textbox', { name: '标签过滤' }).fill('临时');
     await window.getByRole("option", { name: /临时/ }).click();
     // Search auto-runs on debounce (no 「搜索」 button since c60d890); the
@@ -390,27 +392,17 @@ test('organizes, finds, trashes, and restores an imported asset through the UI',
     await expect(window.locator('.search-snippet')).toBeVisible();
     await expect(window.locator('.search-snippet mark').first()).toBeVisible();
 
-    // Save the current query as a smart collection via the sidebar inline
-    // create; creating auto-opens the settings dialog. Rename it there (仅保存名称)
-    // and write the active query (保存当前条件) in the same dialog — the rename
-    // menu item reuses this settings dialog.
+    // Creating the collection inline saves the current query and opens it.
     await window.getByRole('button', { name: '新建智能合集' }).click();
     await window.getByLabel('新智能合集名称').fill('英雄精选');
     await window.getByLabel('新智能合集名称').press('Enter');
-    const smartSettings = window.getByRole('dialog');
-    await expect(smartSettings).toBeVisible();
-    await smartSettings.getByLabel('名称').fill('英雄精选');
-    // Plain Enter follows the shared modal default-action contract; this
-    // dialog is intentionally not a form so the host keyboard path is tested.
-    await smartSettings.getByLabel('名称').press('Enter');
-    await expect(smartSettings).toBeHidden();
+    await expect(window.getByLabel('新智能合集名称')).toHaveCount(0);
     const smartCollectionRow = sidebarSmartCollectionRow(window, '英雄精选');
     await expect(smartCollectionRow).toBeVisible();
     await smartCollectionRow.click();
     await expect(locateAssetCard(window, 'hero.png')).toBeVisible({ timeout: 10_000 });
 
-    // Rename through the sidebar context menu → the rename dialog (a focused
-    // single-field dialog, distinct from the multi-button settings dialog).
+    // Rename through the sidebar's inline editor.
     await smartCollectionRow.click({ button: 'right' });
     // The menu is fixed-position but lives under the scrollable app shell.
     // Playwright's normal click may scroll that shell while resolving the
@@ -418,7 +410,7 @@ test('organizes, finds, trashes, and restores an imported asset through the UI',
     // the item before the click. A forced click models the already-visible
     // pointer action without introducing that synthetic scroll.
     await window.getByRole('menuitem', { name: '重命名智能合集' }).click({ force: true });
-    const smartCollectionRenameInput = window.getByRole('dialog').getByLabel('智能合集名称');
+    const smartCollectionRenameInput = window.getByRole('textbox', { name: '重命名智能合集', exact: true });
     await expect(smartCollectionRenameInput).toHaveValue('英雄精选');
     const smartCollectionSelection = await smartCollectionRenameInput.evaluate((element: HTMLInputElement) => [
       element.selectionStart,
@@ -426,7 +418,7 @@ test('organizes, finds, trashes, and restores an imported asset through the UI',
     ]);
     expect(smartCollectionSelection).toEqual([0, '英雄精选'.length]);
     await smartCollectionRenameInput.fill('英雄筛选');
-    await window.getByRole('dialog').getByRole('button', { name: '保存名称' }).click();
+    await smartCollectionRenameInput.press('Enter');
     await expect(sidebarSmartCollectionRow(window, '英雄筛选')).toBeVisible();
 
     await window.getByRole('button', { name: '所有资产', exact: true }).click();
@@ -567,6 +559,7 @@ test('multi-select performs batch organization, trash, restore, and permanent de
     // The sidebar no longer enumerates tags (REQ-TAG-001); enter the
     // tag-filtered view through the retained 标签过滤 entry instead.
     await window.getByRole('button', { name: '标签', exact: true }).click();
+    await window.getByRole('button', { name: '选择标签', exact: true }).click();
     await window.getByRole('textbox', { name: '标签过滤' }).fill('批量标签');
     await window.getByRole("option", { name: /批量标签/ }).click();
     await expect.poll(searchRequestCount).toBeGreaterThan(tagSearchCount);
@@ -584,6 +577,9 @@ test('multi-select performs batch organization, trash, restore, and permanent de
     await window.getByRole('menuitem', { name: '移除标签…' }).click();
     await window.getByRole('option', { name: '批量标签' }).click();
     await expect(window.locator('.workspace-notice')).toContainText('已为 2 项资产移除标签');
+    // Batch edits keep selected cards visible until the selection is released.
+    await expect(window.locator('.asset-card.is-selected')).toHaveCount(2);
+    await window.keyboard.press('Escape');
     await expect
       .poll(() => window.locator('.asset-card').count(), { timeout: 15_000 })
       .toBe(0);

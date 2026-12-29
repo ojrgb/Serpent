@@ -91,6 +91,7 @@ async function createFolder(window: Page, name: string, parentName?: string) {
   // from the parent row's context menu.
   if (parentName) {
     await folderRow(window, parentName).click({ button: "right" });
+    await window.getByRole("menuitem", { name: "新建", exact: true }).hover();
     await window.getByRole("menuitem", { name: "新建子文件夹", exact: true }).click();
   } else {
     await window.getByRole("button", { name: "添加文件夹" }).click();
@@ -205,9 +206,7 @@ test("selects the smart-collection name when rename opens", async () => {
       .getByRole("menuitem", { name: "重命名智能合集" })
       .click({ force: true });
 
-    const renameInput = window
-      .getByRole("dialog")
-      .getByLabel("智能合集名称");
+    const renameInput = window.getByRole("textbox", { name: "重命名智能合集" });
     await expect(renameInput).toHaveValue(smartCollectionName);
     const selection = await renameInput.evaluate((element: HTMLInputElement) => [
       element.selectionStart,

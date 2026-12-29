@@ -6,7 +6,9 @@ import path from "node:path";
 import { _electron as electron, expect, test, type Page } from "@playwright/test";
 
 import {
+  clickNativeApplicationMenuItem,
   importFilesThroughBridge,
+  openAppSettingsDialog,
   resolveElectronExecutablePath,
 } from "./electron-test-helpers";
 
@@ -106,11 +108,10 @@ async function sendMainShortcutInput(
 }
 
 async function openShortcutSettings(
+  application: Awaited<ReturnType<typeof electron.launch>>,
   window: Page,
 ): Promise<void> {
-  await window.locator(".main-menu-trigger").click();
-  await window.getByRole("menuitem", { name: "设置", exact: true }).click();
-  await window.getByRole("dialog", { name: "通用设置" }).waitFor();
+  await openAppSettingsDialog(application, window);
   await window.getByRole("tab", { name: "快捷键", exact: true }).click();
 }
 
@@ -122,7 +123,7 @@ async function setShortcutFromSettings(
 ): Promise<void> {
   const search = window.getByRole("searchbox", { name: "搜索动作或按键" });
   await search.fill(actionName);
-  const row = window.locator(".shortcut-settings-row").filter({ hasText: actionName });
+  const row = window.locator(".shortcut-settings-row").filter({ has: window.getByText(actionName, { exact: true }) });
   await row.getByRole("button", { name: "更改" }).click();
   await window.keyboard.press(keyboardChord);
   await row.getByRole("button", { name: "确认" }).click();
@@ -165,7 +166,7 @@ async function setMouseShortcutFromSettings(
 ): Promise<void> {
   const search = window.getByRole("searchbox", { name: "搜索动作或按键" });
   await search.fill(actionName);
-  const row = window.locator(".shortcut-settings-row").filter({ hasText: actionName });
+  const row = window.locator(".shortcut-settings-row").filter({ has: window.getByText(actionName, { exact: true }) });
   await row.getByRole("button", { name: "更改" }).click();
   const capture = row.locator(".shortcut-capture-input");
   await expect(capture).toBeVisible();
@@ -255,12 +256,12 @@ test("custom menu accelerators sync, yield to text inputs, and viewer keys run o
 
     const platform = process.platform === "darwin" ? "mac" : "windows";
     const commandModifier = platform === "mac" ? "Meta" : "Control";
-    await openShortcutSettings(window);
+    await openShortcutSettings(application, window);
     await setShortcutFromSettings(
       window,
       "撤销上次操作",
       `${commandModifier}+Y`,
-      platform === "mac" ? "⌘+Y" : "Ctrl+Y",
+      platform === "mac" ? "⌘Y" : "Ctrl+Y",
     );
     // Keep all four video-only fallback letters out of the bare-key set while
     // leaving play/pause as a letter. Main must arm from the active catalog
@@ -329,7 +330,7 @@ test("custom menu accelerators sync, yield to text inputs, and viewer keys run o
       .toMatchObject({ enabled: false });
     await window
       .getByRole("dialog", { name: "通用设置" })
-      .getByRole("button", { name: "关闭" })
+      .getByRole("button", { name: "关闭", exact: true })
       .click();
 
     await expect.poll(() => menuItemState(application!, fullscreenMenuItemId))
@@ -357,22 +358,19 @@ test("custom menu accelerators sync, yield to text inputs, and viewer keys run o
       (window as unknown as { __fullscreenShortcutCommandCount?: number })
         .__fullscreenShortcutCommandCount ?? 0,
     );
-    await sendMainShortcutInput(
-      application,
-      "F12",
-      [platform === "mac" ? "meta" : "control", "shift"],
-    );
+    // Electron's sendInputEvent bypasses the native macOS menu. Exercise the
+    // menu item whose customized accelerator we verified above.
+    const triggerFullscreen = () => platform === "mac"
+      ? clickNativeApplicationMenuItem(application!, fullscreenMenuItemId)
+      : sendMainShortcutInput(application!, "F12", ["control", "shift"]);
+    await triggerFullscreen();
     await expect.poll(fullscreenCommandCount).toBe(1);
     await expect.poll(fullscreenState).toBe(true);
     // The main-process menu/renderer path intentionally coalesces one physical
     // chord observed through both routes inside a 50 ms window. This is a
     // second user action, so keep it outside that de-duplication window.
     await window.waitForTimeout(75);
-    await sendMainShortcutInput(
-      application,
-      "F12",
-      [platform === "mac" ? "meta" : "control", "shift"],
-    );
+    await triggerFullscreen();
     await expect.poll(fullscreenCommandCount).toBe(2);
     await expect.poll(fullscreenState).toBe(false);
 
@@ -452,7 +450,7 @@ test("custom menu accelerators sync, yield to text inputs, and viewer keys run o
     await expect(playbackMenuItem).toBeVisible();
     await playbackMenuItem.hover();
     const frameNextMenuItem = window.getByRole("menuitem", { name: /下一帧/ });
-    const fasterMenuItem = window.getByRole("menuitem", { name: /加快播放/ });
+    const fasterMenuItem = window.getByRole("menuitem", { name: /加速/ });
     await expect(frameNextMenuItem.locator(".context-menu-item-shortcut"))
       .toHaveText(platform === "mac" ? "⌃⇧F2" : "Ctrl+Shift+F2");
     await expect(fasterMenuItem.locator(".context-menu-item-shortcut"))
@@ -470,18 +468,18 @@ test("custom menu accelerators sync, yield to text inputs, and viewer keys run o
     await window.keyboard.press(`${commandModifier}+Shift+F9`);
     await expect(firstViewer).toBeVisible();
 
-    await openShortcutSettings(window);
+    await openShortcutSettings(application, window);
     await window.keyboard.press(`${commandModifier}+Shift+F10`);
     await expect(firstViewer).toBeVisible();
     await window
       .getByRole("dialog", { name: "通用设置" })
-      .getByRole("button", { name: "关闭" })
+      .getByRole("button", { name: "关闭", exact: true })
       .click();
     await expect(firstViewer).toBeVisible();
 
     await window.keyboard.press("Escape");
     await expect(firstViewer).toBeHidden();
-    await openShortcutSettings(window);
+    await openShortcutSettings(application, window);
     await setMouseShortcutFromSettings(
       window,
       "查看下一个资产",
@@ -496,7 +494,7 @@ test("custom menu accelerators sync, yield to text inputs, and viewer keys run o
     );
     await window
       .getByRole("dialog", { name: "通用设置" })
-      .getByRole("button", { name: "关闭" })
+      .getByRole("button", { name: "关闭", exact: true })
       .click();
     await firstCard.dblclick();
     await expect(firstViewer).toBeVisible();

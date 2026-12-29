@@ -180,6 +180,9 @@ test('imports a linked folder, reconciles external changes, and relinks after th
       .first();
     await expect(offlineSource).toHaveAttribute('data-hover-tip', /离线/);
     await offlineSource.click();
+    const relink = window.getByRole('button', { name: '重新指定路径', exact: true });
+    await relink.click();
+    await expect(relink).toBeHidden();
     const afterRelink = await listAllAssets(window);
     const aAfterRelink = afterRelink.find((asset) => asset.displayName === 'a.png');
     const bAfterRelink = afterRelink.find((asset) => asset.displayName === 'moved-b.png');
@@ -288,6 +291,7 @@ test('confirms and moves a managed folder subtree into a linked folder', async (
     await openLinkedFolderImportMenu(application, window);
     const linkedRow = linkedFolderRow(window, 'linked-source');
     await expect(linkedRow).toBeVisible({ timeout: 15_000 });
+    await window.getByRole('button', { name: '资源库根目录', exact: true }).click();
     const managedCard = window.locator(`.folder-card[data-folder-id="${folders.rootId}"]`);
     await expect(managedCard).toBeVisible();
     const originalDirectFile = path.join(libraryPath, 'Assets', '托管源', 'direct.txt');
@@ -889,7 +893,7 @@ test('imports a linked folder as a child of a managed folder', async () => {
           (candidate) =>
             candidate.querySelector('.nav-row-label')?.textContent?.trim() === label,
         );
-        return row?.closest<HTMLElement>('.nav-tree-row')?.style.paddingLeft ?? null;
+        return row?.closest<HTMLElement>('.nav-tree-row')?.style.getPropertyValue('--nav-depth-indent') ?? null;
       };
       return {
         alpha: paddingForLabel('managed', 'Alpha'),

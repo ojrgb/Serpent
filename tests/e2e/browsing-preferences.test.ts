@@ -747,8 +747,11 @@ test("maintains consistent preferences, accessible names, zoom behavior, and avo
     }
     await window.setViewportSize({ width: 1280, height: 720 });
 
-    await sizeSlider.fill("3");
-    await expect(sizeSlider).toHaveValue("3");
+    // Wait for the new viewport's column widths before choosing a zoom stop.
+    await window.evaluate(() => new Promise<void>((resolve) => {
+      requestAnimationFrame(() => requestAnimationFrame(() => resolve()));
+    }));
+    await measureCardWidth(3);
     await canvas.evaluate(
       () =>
         new Promise<void>((resolve) => {
@@ -1014,6 +1017,7 @@ test("maintains consistent preferences, accessible names, zoom behavior, and avo
     // Enter the tag-filtered view through the retained 标签过滤 entry and
     // verify presentation consistency
     await window.getByRole("button", { name: "标签", exact: true }).click();
+    await window.getByRole("button", { name: "选择标签", exact: true }).click();
     await window.getByLabel("标签过滤").fill("偏好测试标签");
     await window.getByRole("option", { name: /偏好测试标签/ }).click();
     await expect(

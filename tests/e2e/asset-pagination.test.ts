@@ -648,6 +648,7 @@ test("ordinary browsing continuously appends every asset without page controls",
     // The sidebar no longer enumerates tags (REQ-TAG-001); enter the
     // tag-filtered view through the retained 标签过滤 entry instead.
     await window.getByRole("button", { name: "标签", exact: true }).click();
+    await window.getByRole("button", { name: "选择标签", exact: true }).click();
     await window.getByLabel("标签过滤").fill("分页标签");
     await window.getByRole("option", { name: /分页标签/ }).click();
     await loadEveryAssetInCurrentScope();

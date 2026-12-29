@@ -43,7 +43,7 @@ test('activates the fixed trusted Host probe and writes library storage', async 
     const installDialog = await openPluginAdvancedInstallDialog(window, dialog);
     await chooseStandardOption(installDialog.getByLabel('安装范围'), 'library');
     await installDialog.getByRole('button', { name: '安装文件夹' }).click();
-    await expect(dialog.getByText(/Trusted Host Probe\s*-\s*v1\.0\.0/)).toBeVisible({ timeout: 30_000 });
+    await expect(dialog.getByText(/Trusted Host Probe\s*v1\.0\.0/)).toBeVisible({ timeout: 30_000 });
     const enableToggle = dialog.getByRole('checkbox', { name: '启用插件' });
     await expect(enableToggle).toBeEnabled();
     await expect(enableToggle).not.toBeChecked();

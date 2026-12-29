@@ -273,14 +273,6 @@ export async function pasteClipboardImageThroughFileMenu(
       .click();
     return;
   }
-  if (process.platform === 'darwin') {
-    // Native macOS menu clicks are flaky in Playwright; the empty-state action
-    // routes through the same pasteImage handler as File > Paste image.
-    const emptyStatePaste = window.getByRole('button', { name: '粘贴图片' });
-    await expect(emptyStatePaste).toBeVisible();
-    await emptyStatePaste.click();
-    return;
-  }
   await clickNativeApplicationMenuItem(application, 'file.paste-image');
 }
 

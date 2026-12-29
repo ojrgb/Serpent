@@ -198,6 +198,7 @@ test("persists organization and metadata across restart and surfaces optimistic-
     // and its assignment survived the restart through the retained 标签过滤
     // entry instead.
     await window.getByRole("button", { name: "标签", exact: true }).click();
+    await window.getByRole("button", { name: "选择标签", exact: true }).click();
     await window.getByLabel("标签过滤").fill("持久标签");
     await window.getByRole("option", { name: /持久标签/ }).click();
     await expect(
@@ -766,7 +767,10 @@ test("assigns Inspector tag suggestions directly and hides tags after their fina
     await expect(inspector.locator(".tag-chip-name")).toContainText(
       "待清理标签",
     );
+    await inspector.getByRole("button", { name: "编辑标签", exact: true }).click();
     await inspector.getByRole("button", { name: "移除此标签" }).click();
+    await inspector.getByRole("button", { name: "完成编辑标签" }).click();
+    await expect(inspector.getByRole("button", { name: "编辑标签", exact: true })).toBeEnabled();
     await expect(
       inspector.locator(".tag-chip-name", { hasText: "待清理标签" }),
     ).toHaveCount(0);

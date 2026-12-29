@@ -91,6 +91,7 @@ test('imports files and a directory hierarchy, then reconciles external changes'
     // Section 「+」 creates at the library root. The nested 角色 folder comes
     // from the parent row's context menu so the imported tree stays under 项目.
     await sidebarFolderRow(window, '项目').click({ button: 'right' });
+    await window.getByRole('menuitem', { name: '新建', exact: true }).hover();
     await window.getByRole('menuitem', { name: '新建子文件夹', exact: true }).click();
     await window.getByLabel("新文件夹名称").fill('角色');
     await window.keyboard.press("Enter");
@@ -249,7 +250,7 @@ test('imports into the library root after leaving a folder scope', async () => {
     await expect(
       window.locator('.asset-card').filter({ hasText: 'root-only.txt' }),
     ).toBeVisible();
-    await expect(window.getByText(/已导入.*根目录/u)).toBeVisible();
+    await expect(window.getByText('导入完成：新增 1 项。 已保存到根目录。', { exact: true })).toBeVisible();
     expect(existsSync(path.join(libraryPath, 'Assets', 'root-only.txt'))).toBe(true);
     expect(existsSync(path.join(libraryPath, 'Assets', '项目', 'root-only.txt'))).toBe(false);
   } finally {
@@ -298,11 +299,13 @@ test('imports to the current folder and undo removes copied files and new empty 
     await openFolderImportMenu(application, window);
     const importedPath = path.join(libraryPath, 'Assets', '项目', 'Batch', 'Nested', 'asset.txt');
     await expect(window.getByText('asset.txt', { exact: true })).toBeVisible({ timeout: 30_000 });
-    await expect(window.getByText(/已导入.*到.*项目/u)).toBeVisible();
-    await expect(window.getByRole('button', { name: '撤销这次导入' })).toBeVisible();
+    const notice = window.locator('.workspace-notice-item').filter({ hasText: '导入完成：新增 1 项。 已保存到项目。' });
+    await expect(notice).toBeVisible();
+    const undoImport = notice.getByRole('button', { name: '撤销', exact: true });
+    await expect(undoImport).toBeVisible();
     expect(existsSync(importedPath)).toBe(true);
 
-    await window.getByRole('button', { name: '撤销这次导入' }).click();
+    await undoImport.click();
     await expect(window.getByText('asset.txt', { exact: true })).toHaveCount(0);
     expect(existsSync(importedPath)).toBe(false);
     expect(existsSync(path.join(libraryPath, 'Assets', '项目', 'Batch'))).toBe(false);

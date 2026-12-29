@@ -4,7 +4,7 @@ import path from 'node:path';
 
 import { _electron as electron, expect, test } from '@playwright/test';
 
-import { resolveElectronExecutablePath } from './electron-test-helpers';
+import { clickNativeApplicationMenuItem, resolveElectronExecutablePath, usesInAppMainMenuShell } from './electron-test-helpers';
 import { DEFAULT_AUTOMATION_RATING_SCRIPT } from '../../src/renderer/script-sandbox-preview-default';
 
 test.describe.configure({ timeout: 120_000 });
@@ -49,7 +49,7 @@ test('runs the default Desktop Console script and rates only its matching assets
     const matchingCard = window.locator('.asset-card', { hasText: 'Ser-reference.png' });
     await expect(matchingCard).toBeVisible();
     await expect(window.locator('.asset-card', { hasText: 'other-reference.png' })).toBeVisible();
-    await expect(window.getByText('导入完成：新增 2 项。', { exact: true })).toBeVisible();
+    await expect(window.getByText('导入完成：新增 2 项。 已保存到根目录。', { exact: true })).toBeVisible();
     // Import reveal selects every imported asset on the next content refresh.
     // Wait for that intentional selection before replacing it with the single
     // Inspector target; otherwise the pending reveal would race this click.
@@ -60,23 +60,27 @@ test('runs the default Desktop Console script and rates only its matching assets
     await expect(matchingCard).toHaveAttribute('aria-pressed', 'true');
     await expect(window.locator('.asset-card[aria-pressed="true"]')).toHaveCount(1);
 
-    await window.getByRole('button', { name: '更多工具' }).click();
-    await window.getByRole('menuitem', { name: '自动化脚本' }).click();
-    const dialog = window.getByRole('dialog', { name: '自动化脚本' });
+    if (usesInAppMainMenuShell()) {
+      await window.getByRole('button', { name: '主菜单' }).click();
+      await window.getByRole('menuitem', { name: '脚本', exact: true }).click();
+    } else {
+      await clickNativeApplicationMenuItem(application, 'scripts.open-workbench');
+    }
+    const dialog = window.getByRole('dialog', { name: '脚本', exact: true });
     await expect(dialog).toBeVisible();
-    await dialog.getByRole('textbox', { name: '脚本' }).fill(DEFAULT_AUTOMATION_RATING_SCRIPT);
-    await dialog.getByRole('button', { name: '保存脚本' }).click();
-    await expect(dialog).toContainText('已保存脚本：rating.serpent.ts');
+    await dialog.getByRole('textbox', { name: '脚本代码' }).fill(DEFAULT_AUTOMATION_RATING_SCRIPT);
+    await dialog.getByRole('button', { name: '保存', exact: true }).click();
+    await expect(dialog.locator('.script-dialog-file-name')).toHaveText('rating.serpent.ts');
     expect(readFileSync(savedScript, 'utf8')).toContain('serpent.assets.setRating');
-    await dialog.getByRole('textbox', { name: '脚本' }).fill('return { changed: true };');
-    await dialog.getByRole('button', { name: '打开脚本' }).click();
-    await expect(dialog.getByRole('textbox', { name: '脚本' })).toHaveValue(/serpent\.assets\.setRating/);
+    await dialog.getByRole('textbox', { name: '脚本代码' }).fill('return { changed: true };');
+    await dialog.getByRole('button', { name: '打开', exact: true }).click();
+    await expect(dialog.getByRole('textbox', { name: '脚本代码' })).toHaveValue(/serpent\.assets\.setRating/);
     await expect(dialog).not.toContainText(temporaryRoot);
     await dialog.getByRole('button', { name: '运行', exact: true }).click();
-    await expect(dialog.getByText('返回结果', { exact: true })).toBeVisible();
+    await expect(dialog.locator('.script-dialog-result-title').filter({ hasText: '返回结果' })).toBeVisible();
     await expect(dialog.locator('pre').first()).toContainText('"matched": 1');
     await expect(dialog.locator('pre').first()).toContainText('"updatedCount": 1');
-    await dialog.getByRole('button', { name: '查看此次运行日志' }).last().click();
+    await dialog.getByRole('button', { name: '查看日志' }).last().click();
     await expect(dialog).toBeHidden();
     const logDialog = window.getByRole('dialog', { name: '诊断日志' });
     await expect(logDialog).toBeVisible();

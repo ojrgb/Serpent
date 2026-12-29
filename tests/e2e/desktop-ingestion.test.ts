@@ -149,6 +149,7 @@ test('pastes a clipboard image through the File menu into the library (Serpent-a
     await window.getByRole('button', { name: '创建资源库' }).click();
     await window.getByRole("textbox", { name: "名称" }).fill(libraryName);
     await window.getByRole('button', { name: '创建', exact: true }).click();
+    await expect(window.getByRole('heading', { name: '导入资产以开始整理' })).toBeVisible();
     await waitForLibraryLoadingToFinish(window);
 
     // The File menu must remain a discoverable entry point for clipboard-image

@@ -406,7 +406,7 @@ test("library switcher, breadcrumbs, and workspace history", async () => {
     ).toBeVisible({ timeout: 15_000 });
 
     // Larger text must keep the caption's bottom breathing room instead of
-    // leaving the 8px default padding visually compressed or clipped.
+    // leaving the 6px islands padding visually compressed or clipped.
     const importedCard = window.locator('.asset-card[data-asset-name="nav-a.png"]');
     const captionMetrics = await importedCard.locator(".asset-caption").evaluate(
       (element) => {
@@ -422,7 +422,7 @@ test("library switcher, breadcrumbs, and workspace history", async () => {
       },
     );
     expect(captionMetrics.fontScale).toBe("1.12");
-    expect(captionMetrics.paddingBottom).toBeGreaterThan(8);
+    expect(captionMetrics.paddingBottom).toBeCloseTo(6 * 1.12);
     expect(captionMetrics.scrollHeight).toBeLessThanOrEqual(captionMetrics.clientHeight);
 
     await window.getByRole("button", { name: "添加文件夹" }).click();

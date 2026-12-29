@@ -177,7 +177,8 @@ test("creates a nested folder from blank canvas only in a folder scope", async (
     for (const [folderLabel, name] of [["资源库根目录", parentName], [parentName, "Nested Folder"]] as const) {
       menu = await openBlankCanvasMenu(window);
       await expect(menu.getByRole("group", { name: folderLabel })).toBeVisible();
-      await menu.getByRole("menuitem", { name: /新建(?:子)?文件夹/u }).click();
+      await menu.getByRole("menuitem", { name: "新建", exact: true }).hover();
+      await window.getByRole("menuitem", { name: /新建(?:子)?文件夹/u }).click();
       const input = window.locator(".nav-inline-edit input");
       await expect(input).toBeFocused();
       await input.fill(name);

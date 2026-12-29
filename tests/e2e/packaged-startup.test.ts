@@ -179,6 +179,8 @@ test('the packaged application FTS5 search finds and filters imported assets', a
 
     // FTS5 keyword search: matching keyword finds the asset
     await window.getByLabel('搜索资源库').fill('smoke');
+    // Wait for the debounced search to run before replacing its query.
+    await expect(window.locator('.search-history-item').filter({ hasText: 'smoke' })).toBeVisible();
     await expect(
       window.getByRole('button', { name: /search-smoke-test\.png/i }),
     ).toBeVisible({ timeout: 10_000 });
