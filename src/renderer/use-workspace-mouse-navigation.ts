@@ -36,12 +36,14 @@ export function useWorkspaceMouseNavigation(
     };
 
     window.addEventListener("pointerdown", onPointerDown, { capture: true });
-    window.addEventListener("mousedown", preventBrowserHistory, { capture: true });
+    // Let document-level shortcuts see modified side buttons before the
+    // browser history default is cancelled at the end of propagation.
+    window.addEventListener("mousedown", preventBrowserHistory);
     window.addEventListener("mouseup", preventBrowserHistory, { capture: true });
     window.addEventListener("auxclick", preventBrowserHistory, { capture: true });
     return () => {
       window.removeEventListener("pointerdown", onPointerDown, { capture: true });
-      window.removeEventListener("mousedown", preventBrowserHistory, { capture: true });
+      window.removeEventListener("mousedown", preventBrowserHistory);
       window.removeEventListener("mouseup", preventBrowserHistory, { capture: true });
       window.removeEventListener("auxclick", preventBrowserHistory, { capture: true });
     };

@@ -402,7 +402,7 @@ export const shell: SerpentShellApi = Object.freeze({
   onApplicationMenuCommand(listener: (event: ApplicationMenuCommandEvent) => void): () => void {
     const commands: readonly ApplicationMenuCommand[] = [
       'invert-selection', 'copy-selection',
-      'file.import-files', 'file.import-folder', 'file.import-linked-folder',
+      'file.import-files', 'file.import-folder', 'file.import-linked-folder', 'file.paste-image',
       'edit.undo', 'edit.redo', 'edit.cut', 'edit.paste', 'edit.select-all', 'edit.clear-selection',
       'canvas.zoom-in', 'canvas.zoom-out', 'canvas.zoom-reset', 'window.new-window', 'window.toggle-always-on-top', 'window.toggle-fullscreen', 'window.toggle-side-panels',
       'library.create', 'library.open', 'library.open-recent', 'library.close', 'library.remove',

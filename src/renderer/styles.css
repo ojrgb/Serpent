@@ -20553,6 +20553,10 @@ body.platform-darwin .app-shell[data-shell-layout="islands"] .toolbar-nav-cluste
   box-shadow: none;
   overflow: visible;
 }
+/* Masonry height uses the content width inside a 1px border on each side. */
+.app-shell[data-shell-layout="islands"] .asset-grid.is-masonry .masonry-card-slot .asset-card {
+  border: 1px solid transparent;
+}
 .app-shell[data-shell-layout="islands"] .asset-card .asset-preview {
   border-radius: var(--island-card-radius);
   outline: 1px solid var(--island-hairline);

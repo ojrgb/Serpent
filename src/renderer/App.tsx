@@ -3267,6 +3267,11 @@ function AppInner() {
   // 筛选与排序面板：外点 / Esc 自动关闭（现代浮层语义），summary 切换不变。
   const pendingRestoredFocusRef = useRef<string | null>(null);
   const pendingRevealRef = useRef<PendingAssetReveal | null>(null);
+  // A deliberate selection or search supersedes the delayed import reveal.
+  function cancelPendingAssetReveal() {
+    pendingRevealRef.current = null;
+    pendingRestoredFocusRef.current = null;
+  }
   const chooseFolderRef = useRef<
     (
       scope: AssetScope,
@@ -4692,8 +4697,7 @@ function AppInner() {
       // content refresh settles. A deliberate blank-canvas click must cancel
       // that pending action, otherwise a just-imported sequence is impossible
       // to deselect for the next 280 ms.
-      pendingRevealRef.current = null;
-      pendingRestoredFocusRef.current = null;
+      cancelPendingAssetReveal();
     },
   });
   const selectedFolderIdSet = useMemo(
@@ -13614,7 +13618,9 @@ function AppInner() {
       setError(t("toast.folderMoveFailed"));
       return;
     }
-    const { assetCount } = managedFolderSubtree(input.folderId, folders);
+    // listManagedFolders supplies a recursive sidebar badge, despite the
+    // legacy field name. Summing child badges would count nested files twice.
+    const assetCount = folder.directAssetCount;
     setManagedFolderToLinkedMove({
       ...input,
       folderName: folder.name,
@@ -13763,14 +13769,38 @@ function AppInner() {
     undoingImportTokensRef.current.add(undoToken);
     setUiState("loading");
     try {
+      const scope = assetScopeRef.current;
+      // The sidebar can still be waiting for the just-imported folders.
+      const before = scope === "all" || scope === "root"
+        ? null
+        : await api.listFolders({ libraryId: library.libraryId, showIgnored: true });
       const result = await api.undoImport({
         libraryId: library.libraryId,
         undoToken,
       });
       if (!result.ok) throw new LibraryOperationError(result.error);
       dismissImportUndoToken(undoToken);
+      // Import reveal can navigate into a newly created subfolder. Undo
+      // removes that folder too, so avoid reloading a now-invalid scope.
+      let target = scope;
+      if (result.value.removedFolderCount > 0 && before?.ok && before.value.some((folder) => folder.folderId === scope)) {
+        const remaining = await api.listFolders({ libraryId: library.libraryId, showIgnored: true });
+        if (!remaining.ok) throw new LibraryOperationError(remaining.error);
+        const surviving = new Set(remaining.value.map((folder) => folder.folderId));
+        const parents = new Map(before.value.map((folder) => [folder.folderId, folder.parentFolderId]));
+        while (target !== "root" && !surviving.has(target)) {
+          const parent = parents.get(target);
+          parents.delete(target);
+          target = parent ?? "root";
+        }
+      }
+      if (libraryRef.current?.libraryId !== library.libraryId) return;
+      if (target !== scope && assetScopeRef.current === scope) {
+        await chooseFolderRef.current(target, { refreshSidebar: true, blockingNavigation: true });
+      } else {
+        await reloadCurrentContentRef.current();
+      }
       setFolderBrowseRefreshToken((token) => token + 1);
-      await reloadCurrentContentRef.current();
       setNotice(t("toast.importUndoDone", { count: result.value.deletedCount }));
     } catch (caught) {
       setError(toMessage(caught, t("toast.importUndoFailed"), locale));
@@ -18022,6 +18052,7 @@ function AppInner() {
                 }}
                 onChange={(event) => {
                   searchHistoryDismissedUntilInputRef.current = false;
+                  cancelPendingAssetReveal();
                   setSearchValue(event.target.value);
                   setSearchHistoryActiveIndex(-1);
                   setSearchHistoryOpen(true);
@@ -19187,6 +19218,7 @@ function AppInner() {
                       }}
                       onClick={(event) => {
                         if (renamingThisAsset) return;
+                        cancelPendingAssetReveal();
                         handleCardClick(asset.assetId, event);
                       }}
                       onKeyDown={(event) => {
