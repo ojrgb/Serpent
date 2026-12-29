@@ -86,7 +86,7 @@ test('uses the shared search and tag expressions to filter real asset cards', as
     await expect(assetCard).toBeVisible();
     // Both saved queries start with the same term. Wait for the exact one.
     await expect.poll(() => window.evaluate(() => {
-      const history = JSON.parse(window.localStorage.getItem('serpent.search-history.v1') ?? '{}') as Record<string, string[]>;
+      const history = JSON.parse(globalThis.localStorage.getItem('serpent.search-history.v1') ?? '{}') as Record<string, string[]>;
       return Object.values(history).flat();
     })).toContain('tag=角色');
     await searchBox.fill('tag=角');
