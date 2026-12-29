@@ -85,6 +85,13 @@ if (
   app.commandLine.appendSwitch("use-angle", "swiftshader");
 }
 
+// Never reuse a stock Serpent profile containing previously unverified binaries or plugins.
+if (process.env.SERPENT_E2E !== "1") {
+  const hardenedUserData = path.join(app.getPath("appData"), "Serpent-Hardened");
+  mkdirSync(hardenedUserData, { recursive: true });
+  app.setPath("userData", hardenedUserData);
+}
+
 if (process.env.SERPENT_E2E === "1") {
   const explicitUserDataPath = process.env.SERPENT_E2E_USER_DATA_PATH;
   app.setPath(
@@ -553,7 +560,11 @@ async function startApplication(): Promise<void> {
     locale: ctx.appLocale,
   });
 
-  await extensionCoordinator.startExtensionServer(uploadStagingRoot);
+  // Local-library build: do not expose the unauthenticated browser-extension bridge.
+  // Only non-packaged, isolated development tests may start it.
+  if (!app.isPackaged && process.env.SERPENT_E2E === "1") {
+    await extensionCoordinator.startExtensionServer(uploadStagingRoot);
+  }
   mediaFacade.initializePreviewCache();
   ctx.startupComplete = true;
 }

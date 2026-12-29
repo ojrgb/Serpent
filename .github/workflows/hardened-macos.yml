@@ -1,0 +1,41 @@
+name: Build hardened Serpent (Apple Silicon)
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  macos-arm64:
+    runs-on: macos-15
+    timeout-minutes: 75
+    steps:
+      - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4.3.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: '24.24.0'
+      - name: Verify native runner
+        run: test "$(uname -m)" = arm64
+      - name: Install pinned dependencies
+        run: npm ci --no-audit --no-fund
+      - name: Typecheck and focused hardening regression tests
+        run: |
+          npm run typecheck
+          npm exec -- vitest run --config vitest.config.ts tests/unit/embedding-install.test.ts
+      - name: Acquire integrity-checked media dependencies
+        run: npm run media:ensure
+      - name: Native release verification and package
+        run: npm run release:local
+      - name: Record exact source and checksums
+        run: |
+          git rev-parse HEAD > out/make/SOURCE_COMMIT.txt
+          find out/make -type f -name '*.dmg' -exec shasum -a 256 {} \; > out/make/MAC_DMG_SHA256.txt
+          test -s out/make/MAC_DMG_SHA256.txt
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: serpent-hardened-macos-arm64-adhoc
+          path: |
+            out/make/**/*.dmg
+            out/make/SOURCE_COMMIT.txt
+            out/make/MAC_DMG_SHA256.txt
+          if-no-files-found: error

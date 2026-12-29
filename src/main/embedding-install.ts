@@ -1,4 +1,5 @@
 import { execFile } from "node:child_process";
+import { createHash } from "node:crypto";
 import { existsSync, mkdirSync, readdirSync, renameSync, createWriteStream, unlinkSync, rmSync, chmodSync } from "node:fs";
 import { promisify } from "node:util";
 import path from "node:path";
@@ -137,35 +138,22 @@ export async function downloadEmbeddingFile(
 ): Promise<void> {
   mkdirSync(path.dirname(destination), { recursive: true });
   const temporary = `${destination}.partial`;
-  const candidates = candidateDownloadUrls(url);
-  let lastError: unknown;
-  for (let index = 0; index < candidates.length; index += 1) {
-    const candidate = candidates[index]!;
-    try {
-      await downloadEmbeddingFileOnce(candidate, temporary, destination, options);
-      return;
-    } catch (error) {
-      lastError = error;
-      try {
-        unlinkSync(temporary);
-      } catch {
-        // Partial file may already be gone.
-      }
-      if (options?.signal?.aborted) break;
-      if (index + 1 < candidates.length) await sleep(400);
-    }
+  const expectedSha256 = pinnedDownloadSha256(url);
+  if (!expectedSha256) throw new EmbeddingInstallError("failed", "Unrecognized download URL; no pinned digest.");
+  try {
+    await downloadEmbeddingFileOnce(url, temporary, destination, expectedSha256, options);
+  } catch (error) {
+    try { unlinkSync(temporary); } catch { /* No partial file. */ }
+    if (error instanceof EmbeddingInstallError) throw error;
+    throw new EmbeddingInstallError("network", error instanceof Error ? error.message : "Download failed.");
   }
-  if (lastError instanceof EmbeddingInstallError) throw lastError;
-  throw new EmbeddingInstallError(
-    "network",
-    lastError instanceof Error ? lastError.message : "Download failed.",
-  );
 }
 
 async function downloadEmbeddingFileOnce(
   url: string,
   temporary: string,
   destination: string,
+  expectedSha256: string,
   options?: {
     onProgress?: (progress: { bytesDownloaded: number; totalBytes?: number }) => void;
     signal?: AbortSignal;
@@ -204,6 +192,7 @@ async function downloadEmbeddingFileOnce(
     ...(knownTotal === undefined ? {} : { totalBytes: knownTotal }),
   });
 
+  const hash = createHash("sha256");
   const output = createWriteStream(temporary);
   try {
     while (true) {
@@ -214,6 +203,7 @@ async function downloadEmbeddingFileOnce(
       if (done) break;
       if (!value || value.byteLength === 0) continue;
       const buffer = Buffer.from(value);
+      hash.update(buffer);
       await new Promise<void>((resolve, reject) => {
         output.write(buffer, (error) => (error ? reject(error) : resolve()));
       });
@@ -227,6 +217,9 @@ async function downloadEmbeddingFileOnce(
     await new Promise<void>((resolve, reject) => {
       output.end((error: Error | null | undefined) => (error ? reject(error) : resolve()));
     });
+    if (hash.digest("hex") !== expectedSha256) {
+      throw new EmbeddingInstallError("failed", "Download SHA-256 does not match the pinned upstream digest.");
+    }
     renameSync(temporary, destination);
   } catch (error) {
     try {
@@ -392,29 +385,23 @@ export type EmbeddingDownloadProgress = {
   readonly phase: "downloading-model" | "downloading-runtime" | "extracting";
 };
 
-const GITHUB_DOWNLOAD_MIRRORS: ReadonlyArray<(url: string) => string> = [
-  (url) => url,
-  (url) => `https://ghproxy.net/${url}`,
-  (url) => `https://mirror.ghproxy.com/${url}`,
-];
-
-function candidateDownloadUrls(url: string): string[] {
-  if (!url.includes("://github.com/") && !url.includes("://objects.githubusercontent.com/")) {
-    return [url];
-  }
-  const seen = new Set<string>();
-  const out: string[] = [];
-  for (const mirror of GITHUB_DOWNLOAD_MIRRORS) {
-    const next = mirror(url);
-    if (seen.has(next)) continue;
-    seen.add(next);
-    out.push(next);
-  }
-  return out;
-}
-
-async function sleep(ms: number): Promise<void> {
-  await new Promise((resolve) => setTimeout(resolve, ms));
+// Pinned to the published SHA-256 asset digests at the exact original release
+// and model revision. Do not derive these from mutable remote metadata at runtime.
+export function pinnedDownloadSha256(url: string): string | undefined {
+  const modelPrefix = "https://huggingface.co/unsloth/embeddinggemma-2-GGUF/resolve/412430755667d84b1ac64fe1fe2693aa6219f1d9/";
+  const runtimePrefix = "https://github.com/ggml-org/llama.cpp/releases/download/b11457/";
+  const known = new Map<string, string>([
+    [modelPrefix + "embeddinggemma-2-BF16.gguf", "f315cbbb30dd487e44d501c8902abe88808755e43753a96beed1964f0a48aa4f"],
+    [modelPrefix + "embeddinggemma-2-Q8_0.gguf", "6f1bd4ac6c5df7444f9cca7ca36cafe6cfa34cd6f49fefb1e0b4be8143aed8bc"],
+    [modelPrefix + "embeddinggemma-2-UD-Q4_K_XL.gguf", "ea905fd08e8061db77a0031cbb5096d459d7cfd2bdd0ad2ba66e483f16719493"],
+    [modelPrefix + "mmproj-BF16.gguf", "995aaa56e88b9b631f651861d659b728a625ccc02a238be37cff56cf11dc0032"],
+    [modelPrefix + "mmproj-Q8_0.gguf", "90e7b0238009e2954f856f2081dcf7f35af026b64c765e98f4777053e1754460"],
+    [runtimePrefix + "llama-b11457-bin-macos-arm64.tar.gz", "e234070cbde0c8b0d30f79fa08ff8246abe22c72acb752619349b8d9c46f7839"],
+    [runtimePrefix + "llama-b11457-bin-macos-x64.tar.gz", "f807f15aa0d4d9947b9befd06b3ff4bd8ddd30775d7b4b4505c8d3c5f33f0014"],
+    [runtimePrefix + "llama-b11457-bin-win-cpu-arm64.zip", "fab992671bd26ba4117da4f70f330fe1b9fe69eb8ce952281cabf4c5c5f2a17e"],
+    [runtimePrefix + "llama-b11457-bin-win-cuda-12.4-x64.zip", "c901dbb473c9472288e38ef06bf85e4e13d7de6bb24732b03dbe8aa05fcc483c"],
+  ]);
+  return known.get(url);
 }
 
 const execFileAsync = promisify(execFile);

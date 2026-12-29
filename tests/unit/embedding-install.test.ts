@@ -1,4 +1,4 @@
-import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 
@@ -11,6 +11,7 @@ import {
   inspectManagedEmbeddingInstall,
   installedSemanticModels,
   pinnedLlamaRuntimeUrl,
+  pinnedDownloadSha256,
   resolveInstalledEmbeddingLayout,
   runtimeArchiveEntryAllowed,
   semanticModelPackageBytes,
@@ -95,34 +96,42 @@ describe("embedding install download sizing", () => {
     })).toBeGreaterThan(600_000_000);
   });
 
-  it("falls back across github mirrors when the first candidate fails", async () => {
+  it("fails closed rather than retrying via untrusted mirrors", async () => {
     const root = mkdtempSync(path.join(tmpdir(), "serpent-embed-dl-"));
     const destination = path.join(root, "llama.tar.gz");
+    const officialUrl = pinnedLlamaRuntimeUrl("llama-b11457-bin-macos-arm64.tar.gz");
     let attempts = 0;
-    const originalFetch = globalThis.fetch;
-    globalThis.fetch = (async (input: RequestInfo | URL) => {
+    const fetchImpl = (async (input: RequestInfo | URL) => {
       attempts += 1;
-      const url = String(input);
-      if (attempts === 1) {
-        return new Response("nope", { status: 502 });
-      }
-      expect(url.includes("ghproxy")).toBe(true);
-      return new Response(Uint8Array.from([1, 2, 3, 4]), {
-        status: 200,
-        headers: { "content-length": "4" },
-      });
+      expect(String(input)).toBe(officialUrl);
+      return new Response("nope", { status: 502 });
     }) as typeof fetch;
-    try {
-      await downloadEmbeddingFile(
-        "https://github.com/ggml-org/llama.cpp/releases/download/b11457/llama-b11457-bin-macos-arm64.tar.gz",
-        destination,
-        { stallTimeoutMs: 200 },
-      );
-      expect(attempts).toBeGreaterThanOrEqual(2);
-      expect(readFileSync(destination).byteLength).toBe(4);
-    } finally {
-      globalThis.fetch = originalFetch;
-    }
+    await expect(downloadEmbeddingFile(officialUrl, destination, { fetchImpl })).rejects.toThrow("502");
+    expect(attempts).toBe(1);
+    expect(existsSync(destination)).toBe(false);
+    expect(existsSync(`${destination}.partial`)).toBe(false);
+  });
+
+  it("rejects corrupted bytes and leaves an existing destination intact", async () => {
+    const root = mkdtempSync(path.join(tmpdir(), "serpent-embed-dl-"));
+    const destination = path.join(root, "llama.tar.gz");
+    writeFileSync(destination, "previous file");
+    const fetchImpl = (async () => new Response(Uint8Array.from([1, 2, 3, 4]), { status: 200 })) as typeof fetch;
+    await expect(downloadEmbeddingFile(pinnedLlamaRuntimeUrl("llama-b11457-bin-macos-arm64.tar.gz"), destination, { fetchImpl })).rejects.toThrow("SHA-256");
+    expect(readFileSync(destination, "utf8")).toBe("previous file");
+    expect(existsSync(`${destination}.partial`)).toBe(false);
+  });
+
+  it("requires an exact pinned artifact URL before any network access", async () => {
+    const root = mkdtempSync(path.join(tmpdir(), "serpent-embed-dl-"));
+    const destination = path.join(root, "model.gguf");
+    let attempts = 0;
+    const fetchImpl = (async () => { attempts += 1; return new Response("bad"); }) as typeof fetch;
+    const officialUrl = embeddingDownloadUrl("mmproj-Q8_0.gguf");
+    expect(pinnedDownloadSha256(officialUrl)).toMatch(/^[0-9a-f]{64}$/);
+    expect(pinnedDownloadSha256(`${officialUrl}?changed=true`)).toBeUndefined();
+    await expect(downloadEmbeddingFile(`${officialUrl}?changed=true`, destination, { fetchImpl })).rejects.toThrow("no pinned digest");
+    expect(attempts).toBe(0);
   });
 });
 

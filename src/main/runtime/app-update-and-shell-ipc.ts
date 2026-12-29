@@ -267,6 +267,8 @@ export function createAppUpdateCoordinator(
   }
 
   async function initializeAppUpdateService(): Promise<void> {
+    // Upstream binaries would silently discard the hardening. Rebuild from the fork.
+    if (app.isPackaged || process.env.SERPENT_E2E !== "1" || process.env.SERPENT_E2E_APP_UPDATE_FIXTURE !== "1") return;
     const updateStagingRoot = path.join(
       app.getPath("userData"),
       "update-staging",
