@@ -1,4 +1,4 @@
-import { mkdirSync, mkdtempSync, renameSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, realpathSync, renameSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { opendir } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
@@ -38,6 +38,35 @@ afterEach(() => {
   for (const database of databases.splice(0)) database.close();
   for (const service of services.splice(0)) service.closeAll();
   for (const root of roots.splice(0)) rmSync(root, { recursive: true, force: true });
+});
+
+it.runIf(process.platform === 'darwin')('keeps macOS colons when linking, reopening and refreshing a directory', async () => {
+  const root = mkdtempSync(path.join(tmpdir(), 'serpent-linked-names-'));
+  roots.push(root);
+  const sourceRootPath = path.join(root, 'source');
+  const folder = 'Photos : Film : Grain';
+  const file = 'Scan : 01.jpg';
+  const original = path.join(sourceRootPath, folder, file);
+  mkdirSync(path.dirname(original), { recursive: true });
+  writeFileSync(original, 'fixture');
+  writeFileSync(path.join(sourceRootPath, '._' + folder), 'metadata');
+  writeFileSync(path.join(path.dirname(original), '._' + file), 'metadata');
+  writeFileSync(path.join(root, 'outside.jpg'), 'outside');
+  symlinkSync(path.join(root, 'outside.jpg'), path.join(path.dirname(original), 'link.jpg'));
+
+  const service = new LibraryService({ observerFactory: () => ({ close() {} }) });
+  services.push(service);
+  const { libraryId, libraryPath } = service.createLibrary({ displayName: 'LinkedNames', selectedParentPath: root });
+  const linked = service.importFolderAsLinked({ libraryId, sourceRootPath });
+  expect(linked.assetCount).toBe(1);
+  const [asset] = service.listAssets({ libraryId, recursive: true });
+  expect(asset?.relativeFilePath).toBe(folder + '/' + file);
+  service.closeAll();
+  service.openLibrary(libraryPath);
+  await service.runOpenBackgroundReconciliation(libraryId);
+  expect(service.listFolderBrowseEntries({ libraryId, parentFolderId: linked.folderId }).map((entry) => entry.name)).toEqual([folder]);
+  expect(service.listAssets({ libraryId, recursive: true }).map((entry) => entry.assetId)).toEqual([asset!.assetId]);
+  expect(service.resolveAssetPath(libraryId, asset!.assetId)).toBe(realpathSync(original));
 });
 
 it('persists empty directories and reads them after source loss and library reopen', async () => {

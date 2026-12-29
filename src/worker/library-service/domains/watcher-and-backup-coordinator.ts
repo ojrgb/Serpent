@@ -4,7 +4,7 @@ import { hasTable } from '../../lenient-columns';
 import { linkedDirectoryIgnored } from '../../linked-directory-visibility';
 import { gitignoreMatchesPath } from '../../gitignore';
 import { renamePathWithRetry } from '../../windows-fs-retry';
-import { normalizeRelativeAssetPath, portablePathIdentity } from '../../library-rules';
+import { linkedPathIdentity, normalizeRelativeAssetPath, portablePathIdentity } from '../../library-rules';
 import path from 'node:path';
 import { pathIsWithin } from '../../path-utils';
 import { lstat as lstatAsync } from 'node:fs/promises';
@@ -449,7 +449,7 @@ export const watcherBackupDomain: WatcherBackupPublic & WatcherBackupInternal & 
       const discoveredLinkedPaths = new Map(
         [...discovery.linkedEntriesByFolder].map(([folderId, entries]) => [
           folderId,
-          new Set(entries.map((entry) => portablePathIdentity(entry.relativePath))),
+          new Set(entries.map((entry) => linkedPathIdentity(entry.relativePath))),
         ]),
       );
       const discoveredLinkedAssetIds = new Set(
@@ -469,7 +469,7 @@ export const watcherBackupDomain: WatcherBackupPublic & WatcherBackupInternal & 
           // An offline linked root is not scanned and must not be converted to
           // missing merely because the NAS is temporarily unavailable.
           return linkedPaths !== undefined
-            && !linkedPaths.has(portablePathIdentity(asset.relative_file_path));
+            && !linkedPaths.has(linkedPathIdentity(asset.relative_file_path));
         })
         .map((asset) => asset.asset_id);
       let changedCount = 0;
@@ -566,13 +566,13 @@ export const watcherBackupDomain: WatcherBackupPublic & WatcherBackupInternal & 
         this.assertReconciliationActive(task);
         let normalizedPath: string;
         try {
-          normalizedPath = normalizeRelativeAssetPath(relativePath);
+          normalizedPath = normalizeRelativeAssetPath(relativePath, 'linked');
         } catch {
           return null;
         }
         const absolutePath = path.resolve(folder.absolute_root_path, ...normalizedPath.split('/'));
         if (!pathIsWithin(folder.absolute_root_path, absolutePath)) return null;
-        const pathIdentity = portablePathIdentity(normalizedPath);
+        const pathIdentity = linkedPathIdentity(normalizedPath);
         const existing = openLibrary.connection
           .prepare(
             `SELECT a.asset_id, a.relative_file_path, r.byte_size, r.modified_at
@@ -745,7 +745,7 @@ export const watcherBackupDomain: WatcherBackupPublic & WatcherBackupInternal & 
         if (!identity) continue;
         const assetId = sourceAssetByIdentity.get(identity);
         if (assetId === undefined || assetId === null || claimedAssetIds.has(assetId)) continue;
-        const pathIdentity = portablePathIdentity(entry.relativePath);
+        const pathIdentity = linkedPathIdentity(entry.relativePath);
         if (existingByPath.has(pathIdentity)) continue;
         entry.assetId = assetId;
         existingByPath.set(pathIdentity, assetId);

@@ -1,7 +1,7 @@
 import { LibraryServiceError, type ManagedFolderRow, type OpenLibrary, serviceError, type TransferCancelState } from '../infra/domain-models-and-errors';
 import { randomUUID } from 'node:crypto';
 import { createProgressThrottle, isMissingPathError, realDirectoryExists, removePathWithRetry, transferCheckpoint } from '../infra/process-and-fs-runtime';
-import { isPortablePathEqualOrDescendant, normalizeFolderName, normalizeRelativeAssetPath, portablePathIdentity, portablePathSegmentIdentity } from '../../library-rules';
+import { isPortablePathEqualOrDescendant, normalizeFolderName, normalizeRelativeAssetPath, linkedPathIdentity, portablePathSegmentIdentity } from '../../library-rules';
 import path from 'node:path';
 import { existsSync, mkdirSync, readdirSync, realpathSync, rmSync } from 'node:fs';
 import { encodeLinkedVirtualFolderId, parentLinkedRelativePath, parseLinkedVirtualFolderId } from '../../../shared/linked-folder-tree';
@@ -234,7 +234,7 @@ export const linkedFolderDeleteDomain: LinkedFolderDeletePublic & LinkedFolderDe
       relativePath = '';
     } else {
       try {
-        relativePath = normalizeRelativeAssetPath(input.relativePath);
+        relativePath = normalizeRelativeAssetPath(input.relativePath, 'linked');
       } catch (error) {
         throw new LibraryServiceError('INVALID_FOLDER_NAME', { cause: error });
       }
@@ -403,7 +403,7 @@ export const linkedFolderDeleteDomain: LinkedFolderDeletePublic & LinkedFolderDe
     try {
       normalizedPath = relativePath === ''
         ? ''
-        : normalizeRelativeAssetPath(relativePath);
+        : normalizeRelativeAssetPath(relativePath, 'linked');
     } catch (error) {
       throw new LibraryServiceError('INVALID_FOLDER_NAME', { cause: error });
     }
@@ -650,7 +650,7 @@ export const linkedFolderDeleteDomain: LinkedFolderDeletePublic & LinkedFolderDe
           const rewritten = asset.relative_file_path === target.relativePath
             ? newRelativePath
             : newRelativePath + asset.relative_file_path.slice(target.relativePath.length);
-          updateAsset.run(rewritten, portablePathIdentity(rewritten), now, asset.asset_id);
+          updateAsset.run(rewritten, linkedPathIdentity(rewritten), now, asset.asset_id);
           this.syncAssetSearchContent(openLibrary.connection, asset.asset_id);
         }
         if (ignoredPaths.length > 0) {

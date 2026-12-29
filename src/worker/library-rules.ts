@@ -163,7 +163,10 @@ export function targetLibraryPath(selectedParentPath: string, displayName: strin
   return targetPath;
 }
 
-export function normalizeRelativeAssetPath(input: string): string {
+export function normalizeRelativeAssetPath(
+  input: string,
+  locationKind: 'managed' | 'linked' = 'managed',
+): string {
   if (input.includes('\0') || input.trim() !== input || path.isAbsolute(input)) {
     throw new LibraryInputError('INVALID_LIBRARY_PATH', 'Invalid relative asset path.');
   }
@@ -178,10 +181,16 @@ export function normalizeRelativeAssetPath(input: string): string {
   ) {
     throw new LibraryInputError('INVALID_LIBRARY_PATH', 'Invalid relative asset path.');
   }
-  // Windows review: segments with characters illegal on NTFS would fail at
-  // copy time with EINVAL; reject them up front (defense in depth — real
-  // basenames cannot contain them on any supported platform).
-  if (/[:?*|"<>]/u.test(normalized)) {
+  // A colon can be a literal part of an existing macOS name. Only linked
+  // sources keep that spelling. Managed copies still require portable names.
+  const macLinked = locationKind === 'linked' && process.platform === 'darwin';
+  if (
+    /[?*|"<>]/u.test(normalized) ||
+    (normalized.includes(':') && (
+      !macLinked || input.includes('\\') || /(?:^|\/)[a-z]:/iu.test(normalized) ||
+      /^[a-z][a-z0-9+.-]*:\//iu.test(normalized)
+    ))
+  ) {
     throw new LibraryInputError('INVALID_LIBRARY_PATH', 'Invalid relative asset path.');
   }
 
@@ -203,7 +212,15 @@ export function portablePathSegmentIdentity(segment: string): string {
 }
 
 export function portablePathIdentity(relativePath: string): string {
-  const normalized = normalizeRelativeAssetPath(relativePath);
+  return assetPathIdentity(relativePath, 'managed');
+}
+
+export function linkedPathIdentity(relativePath: string): string {
+  return assetPathIdentity(relativePath, 'linked');
+}
+
+export function assetPathIdentity(relativePath: string, locationKind: 'managed' | 'linked'): string {
+  const normalized = normalizeRelativeAssetPath(relativePath, locationKind);
   return normalized.split('/').map(portablePathSegmentIdentity).join('/');
 }
 

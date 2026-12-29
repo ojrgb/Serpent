@@ -1,11 +1,11 @@
 import { createHash, randomUUID } from 'node:crypto';
 import { type BigIntStats, closeSync, lstatSync, openSync, readSync, type Stats } from 'node:fs';
 import { lstat as lstatAsync, opendir as opendirAsync, open as openFileAsync } from 'node:fs/promises';
-import { normalizeRelativeAssetPath, portablePathIdentity } from '../../library-rules';
+import { assetPathIdentity, linkedPathIdentity, normalizeRelativeAssetPath, portablePathIdentity } from '../../library-rules';
 import { readLibraryIdentity } from '../infra/database-migrations';
 import { type AssetRefreshResult, type DiscoveredSourceEntry, LibraryServiceError, type ManagedFolderRow, type OpenLibrary, type OpenReconciliationTask, type RefreshManagedAssetsDiscovery, type RefreshManagedAssetsOptions } from '../infra/domain-models-and-errors';
 import path from 'node:path';
-import { isDefaultIgnoredAssetEntry } from '../infra/media-and-url-utils';
+import { isAlwaysIgnoredAssetPath, isDefaultIgnoredAssetEntry } from '../infra/media-and-url-utils';
 import { isUnreadablePathError } from '../infra/process-and-fs-runtime';
 import { sqliteAllInChunks, withSqliteInPredicate } from '../../sqlite-in';
 import type { LibraryServiceHost } from '../service-host';
@@ -199,14 +199,15 @@ export const reconciliationManagedRefreshDomain: ReconciliationManagedRefreshInt
       scope: string,
       entries: readonly DiscoveredSourceEntry[],
     ): void => {
+      const identity = scope === 'managed' ? portablePathIdentity : linkedPathIdentity;
       hash.update(scope);
       hash.update('\u0000');
       for (const entry of [...entries].sort((left, right) => (
-        portablePathIdentity(left.relativePath).localeCompare(
-          portablePathIdentity(right.relativePath),
+        identity(left.relativePath).localeCompare(
+          identity(right.relativePath),
         )
       ))) {
-        hash.update(portablePathIdentity(entry.relativePath));
+        hash.update(identity(entry.relativePath));
         hash.update('\u0000');
         hash.update(String(entry.byteSize));
         hash.update('\u0000');
@@ -268,7 +269,7 @@ export const reconciliationManagedRefreshDomain: ReconciliationManagedRefreshInt
 
     const existingByKey = new Map(
       existingAssets.map((asset) => [
-        `${asset.location_kind}\u0000${asset.linked_folder_id ?? ''}\u0000${portablePathIdentity(asset.relative_file_path)}`,
+        `${asset.location_kind}\u0000${asset.linked_folder_id ?? ''}\u0000${assetPathIdentity(asset.relative_file_path, asset.location_kind)}`,
         asset,
       ]),
     );
@@ -285,7 +286,7 @@ export const reconciliationManagedRefreshDomain: ReconciliationManagedRefreshInt
       linkedFolderId: string | null,
     ): void => {
       for (const entry of entries) {
-        const key = `${locationKind}\u0000${linkedFolderId ?? ''}\u0000${portablePathIdentity(entry.relativePath)}`;
+        const key = `${locationKind}\u0000${linkedFolderId ?? ''}\u0000${assetPathIdentity(entry.relativePath, locationKind)}`;
         const existing = existingByKey.get(key);
         const unchanged = existing !== undefined
           && existing.byte_size === entry.byteSize
@@ -630,11 +631,14 @@ export const reconciliationManagedRefreshDomain: ReconciliationManagedRefreshInt
             ) {
               const assetsHidden = directory.assetsHidden || input.explicitlyIgnored(relativePath, 'folder');
               if (!assetsHidden || input.onDirectory) {
-                input.onDirectory?.(normalizeRelativeAssetPath(relativePath));
+                input.onDirectory?.(normalizeRelativeAssetPath(relativePath, input.locationKind));
                 pendingDirectories.push({ absolutePath, relativePath, assetsHidden });
               }
             }
-          } else if (child.isFile() && !directory.assetsHidden) {
+          } else if (
+            child.isFile() && !directory.assetsHidden
+            && !(input.locationKind === 'linked' && isAlwaysIgnoredAssetPath(child.name))
+          ) {
             let stat: Stats | BigIntStats;
             try {
               // Keep the existing synchronous stat seam for deterministic tests;
@@ -650,7 +654,7 @@ export const reconciliationManagedRefreshDomain: ReconciliationManagedRefreshInt
             if (!stat.isSymbolicLink() && stat.isFile()) {
               let normalized: string;
               try {
-                normalized = normalizeRelativeAssetPath(relativePath);
+                normalized = normalizeRelativeAssetPath(relativePath, input.locationKind);
               } catch (error) {
                 throw new LibraryServiceError(input.errorCode, { cause: error });
               }
@@ -794,7 +798,7 @@ export const reconciliationManagedRefreshDomain: ReconciliationManagedRefreshInt
         });
       }
       for (const entry of entries) {
-        entry.assetId = existingAssetIdsByIdentity.get(portablePathIdentity(entry.relativePath));
+        entry.assetId = existingAssetIdsByIdentity.get(linkedPathIdentity(entry.relativePath));
       }
       linkedEntriesByFolder.set(folder.folder_id, entries);
       await this.yieldReconciliation(task);
@@ -972,7 +976,7 @@ export const reconciliationManagedRefreshDomain: ReconciliationManagedRefreshInt
     for (const [folderId, entries] of discovery?.linkedEntriesByFolder ?? []) {
       for (const entry of entries) {
         linkedPreflightByKey.set(
-          `${folderId}\u0000${portablePathIdentity(entry.relativePath)}`,
+          `${folderId}\u0000${linkedPathIdentity(entry.relativePath)}`,
           entry,
         );
         if (entry.assetId !== undefined) linkedPreflightByAssetId.set(entry.assetId, entry);
@@ -1051,7 +1055,7 @@ export const reconciliationManagedRefreshDomain: ReconciliationManagedRefreshInt
     for (const asset of before) {
       const entry = asset.location_kind === 'linked'
         ? linkedPreflightByKey.get(
-          `${asset.linked_folder_id ?? ''}\u0000${portablePathIdentity(asset.relative_file_path)}`,
+          `${asset.linked_folder_id ?? ''}\u0000${linkedPathIdentity(asset.relative_file_path)}`,
         ) ?? linkedPreflightByAssetId.get(asset.asset_id)
         : managedPreflightByIdentity.get(portablePathIdentity(asset.relative_file_path));
       preflightFingerprintFor(asset, entry);
@@ -1126,10 +1130,10 @@ export const reconciliationManagedRefreshDomain: ReconciliationManagedRefreshInt
           // its size/mtime so the comparison loop below reuses one stat per
           // file instead of issuing a second network round trip per asset.
           linkedSnapshot.set(
-            `${folder.folder_id}\u0000${portablePathIdentity(entry.relativePath)}`,
+            `${folder.folder_id}\u0000${linkedPathIdentity(entry.relativePath)}`,
             entry,
           );
-          const pathIdentity = portablePathIdentity(entry.relativePath);
+          const pathIdentity = linkedPathIdentity(entry.relativePath);
           if (existingIdentities.has(pathIdentity)) continue;
           const assetId = randomUUID();
           const revisionId = randomUUID();
@@ -1306,7 +1310,7 @@ export const reconciliationManagedRefreshDomain: ReconciliationManagedRefreshInt
         // direct lstat for rows it cannot cover (e.g. an offline linked root
         // skipped by its enumeration, or ignore-rule edge cases).
         const snapshotKey = asset.location_kind === 'linked'
-          ? `${asset.linked_folder_id ?? ''}\u0000${portablePathIdentity(asset.relative_file_path)}`
+          ? `${asset.linked_folder_id ?? ''}\u0000${linkedPathIdentity(asset.relative_file_path)}`
           : portablePathIdentity(asset.relative_file_path);
         const snapshotEntry = asset.location_kind === 'linked'
           ? linkedPreflightByAssetId.get(asset.asset_id)
@@ -1314,8 +1318,8 @@ export const reconciliationManagedRefreshDomain: ReconciliationManagedRefreshInt
           : managedSnapshot.get(snapshotKey);
         const pathChanged = asset.location_kind === 'linked'
           && snapshotEntry !== undefined
-          && portablePathIdentity(asset.relative_file_path)
-            !== portablePathIdentity(snapshotEntry.relativePath);
+          && linkedPathIdentity(asset.relative_file_path)
+            !== linkedPathIdentity(snapshotEntry.relativePath);
         const preflightSource = preflightSourceByAssetId.get(asset.asset_id);
         let snapshotByteSize: number | null = null;
         let snapshotModifiedAt: string | null = null;
@@ -1434,7 +1438,7 @@ export const reconciliationManagedRefreshDomain: ReconciliationManagedRefreshInt
             .run(
               revisionId,
               currentRelativePath,
-              portablePathIdentity(currentRelativePath),
+              assetPathIdentity(currentRelativePath, asset.location_kind),
               sourceDevice,
               sourceInode,
               now,
@@ -1545,7 +1549,7 @@ export const reconciliationManagedRefreshDomain: ReconciliationManagedRefreshInt
             .run(
               revisionId,
               currentRelativePath,
-              portablePathIdentity(currentRelativePath),
+              assetPathIdentity(currentRelativePath, asset.location_kind),
               sourceDevice,
               sourceInode,
               now,
@@ -1598,7 +1602,7 @@ export const reconciliationManagedRefreshDomain: ReconciliationManagedRefreshInt
             )
             .run(
               currentRelativePath,
-              portablePathIdentity(currentRelativePath),
+              assetPathIdentity(currentRelativePath, asset.location_kind),
               sourceDevice,
               sourceInode,
               now,

@@ -1,4 +1,4 @@
-import { portablePathIdentity } from './library-rules';
+import { linkedPathIdentity } from './library-rules';
 
 /** Compile explicit folder prefixes once instead of issuing a query per row. */
 export function linkedDirectoryIgnored(
@@ -6,10 +6,10 @@ export function linkedDirectoryIgnored(
   matchesIgnoreFile: (relativePath: string) => boolean,
 ): (relativePath: string) => boolean {
   const rootIgnored = ignoredDirectories.includes('');
-  const identities = new Set(ignoredDirectories.filter(Boolean).map(portablePathIdentity));
+  const identities = new Set(ignoredDirectories.filter(Boolean).map(linkedPathIdentity));
   return (relativePath) => {
     if (rootIgnored || matchesIgnoreFile(relativePath)) return true;
-    let cursor = relativePath ? portablePathIdentity(relativePath) : '';
+    let cursor = relativePath ? linkedPathIdentity(relativePath) : '';
     while (cursor) {
       if (identities.has(cursor)) return true;
       const slash = cursor.lastIndexOf('/');

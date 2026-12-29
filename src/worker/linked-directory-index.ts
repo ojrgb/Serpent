@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 
 import { hasTable } from './lenient-columns';
-import { normalizeRelativeAssetPath, portablePathIdentity } from './library-rules';
+import { normalizeRelativeAssetPath, linkedPathIdentity } from './library-rules';
 
 export const LINKED_DIRECTORY_INDEX_SQL = `
   CREATE TABLE linked_directory_membership_versions (
@@ -86,8 +86,8 @@ interface DirectoryConnection {
 function normalizedDirectories(paths: readonly string[]): string[] {
   const byIdentity = new Map<string, string>();
   for (const value of paths) {
-    const normalized = normalizeRelativeAssetPath(value);
-    byIdentity.set(portablePathIdentity(normalized), normalized);
+    const normalized = normalizeRelativeAssetPath(value, 'linked');
+    byIdentity.set(linkedPathIdentity(normalized), normalized);
   }
   return [...byIdentity.values()].sort();
 }
@@ -137,16 +137,16 @@ export class LinkedDirectoryIndex {
   children(rootId: string, parent: string): string[] {
     const database = this.connection();
     if (!hasTable(database, 'linked_directory_snapshots')) {
-      const identity = parent ? portablePathIdentity(parent) : '';
+      const identity = parent ? linkedPathIdentity(parent) : '';
       return this.paths(rootId).filter((value) => {
         const slash = value.lastIndexOf('/');
-        return (slash < 0 ? '' : portablePathIdentity(value.slice(0, slash))) === identity;
+        return (slash < 0 ? '' : linkedPathIdentity(value.slice(0, slash))) === identity;
       });
     }
     return (database.prepare(`SELECT entry.relative_path FROM linked_directory_entries entry
       JOIN linked_directory_snapshots snapshot USING (linked_folder_id, generation)
       WHERE entry.linked_folder_id = ? AND entry.parent_identity = ? ORDER BY entry.relative_path`)
-      .all(rootId, parent ? portablePathIdentity(parent) : '') as Array<{ relative_path: string }>)
+      .all(rootId, parent ? linkedPathIdentity(parent) : '') as Array<{ relative_path: string }>)
       .map((row) => row.relative_path);
   }
 
@@ -159,7 +159,7 @@ export class LinkedDirectoryIndex {
     }
     for (let offset = 0; offset < parents.length; offset += 512) {
       const batch = parents.slice(offset, offset + 512);
-      const identities = new Map(batch.map((parent) => [portablePathIdentity(parent), parent]));
+      const identities = new Map(batch.map((parent) => [linkedPathIdentity(parent), parent]));
       const rows = database.prepare(`SELECT entry.parent_identity, entry.relative_path FROM linked_directory_entries entry
         JOIN linked_directory_snapshots snapshot USING (linked_folder_id, generation)
         WHERE entry.linked_folder_id = ? AND entry.parent_identity IN (${batch.map(() => '?').join(',')})`)
@@ -276,7 +276,7 @@ export class LinkedDirectoryIndex {
 
   add(rootId: string, relativePath: string): void {
     const paths = new Set(this.paths(rootId));
-    let cursor = normalizeRelativeAssetPath(relativePath);
+    let cursor = normalizeRelativeAssetPath(relativePath, 'linked');
     while (cursor) {
       paths.add(cursor);
       const slash = cursor.lastIndexOf('/');
@@ -286,9 +286,9 @@ export class LinkedDirectoryIndex {
   }
 
   rename(rootId: string, from: string, to: string): void {
-    const identity = portablePathIdentity(from);
+    const identity = linkedPathIdentity(from);
     this.replace(rootId, this.paths(rootId).map((value) => {
-      const candidate = portablePathIdentity(value);
+      const candidate = linkedPathIdentity(value);
       return candidate === identity || candidate.startsWith(`${identity}/`)
         ? to + value.slice(from.length)
         : value;
@@ -296,9 +296,9 @@ export class LinkedDirectoryIndex {
   }
 
   remove(rootId: string, relativePath: string): void {
-    const identity = portablePathIdentity(relativePath);
+    const identity = linkedPathIdentity(relativePath);
     this.replace(rootId, this.paths(rootId).filter((value) => {
-      const candidate = portablePathIdentity(value);
+      const candidate = linkedPathIdentity(value);
       return candidate !== identity && !candidate.startsWith(`${identity}/`);
     }));
   }
@@ -316,7 +316,7 @@ export class LinkedDirectoryIndex {
     for (const relativePath of paths) {
       const slash = relativePath.lastIndexOf('/');
       const parent = slash < 0 ? '' : relativePath.slice(0, slash);
-      insert.run(rootId, generation, portablePathIdentity(relativePath), relativePath, parent ? portablePathIdentity(parent) : '');
+      insert.run(rootId, generation, linkedPathIdentity(relativePath), relativePath, parent ? linkedPathIdentity(parent) : '');
     }
   }
 

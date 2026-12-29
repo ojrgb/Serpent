@@ -1,5 +1,5 @@
 import { type DatabaseConnection, type ImportSourceEntry, LibraryServiceError, type OpenLibrary, serviceError } from '../infra/domain-models-and-errors';
-import { normalizeRelativeAssetPath, portablePathIdentity } from '../../library-rules';
+import { linkedPathIdentity, normalizeRelativeAssetPath, portablePathIdentity } from '../../library-rules';
 import { buildCatalogExplicitIgnoreSql } from '../../catalog-read';
 import { hasTable } from '../../lenient-columns';
 import { gitignoreMatchesPath, parseGitignore } from '../../gitignore';
@@ -56,7 +56,7 @@ export interface IgnoreRulesLinkedIngestionPublic {
 
 export interface IgnoreRulesLinkedIngestionInternal {
   normalizeLinkedFolderRule(rule: LinkedFolderRule): LinkedFolderRule;
-  normalizeExplicitIgnorePath(relativePath: string, allowRoot?: boolean): string;
+  normalizeExplicitIgnorePath(relativePath: string, locationKind: 'managed' | 'linked', allowRoot?: boolean): string;
   explicitIgnoreSql(connection: DatabaseConnection, alias?: string, showIgnored?: boolean): string;
   explicitFolderIgnored(openLibrary: OpenLibrary, locationKind: 'managed' | 'linked', linkedFolderId: string | null, relativePath: string): boolean;
   isExplicitlyIgnored(openLibrary: OpenLibrary, locationKind: 'managed' | 'linked', linkedFolderId: string | null, relativePath: string, pathKind: 'asset' | 'folder'): boolean;
@@ -94,7 +94,7 @@ export const ignoreRulesLinkedIngestionDomain: IgnoreRulesLinkedIngestionPublic 
     }
     if (rule.target === 'path') {
       try {
-        return { ...rule, pattern: normalizeRelativeAssetPath(pattern) };
+        return { ...rule, pattern: normalizeRelativeAssetPath(pattern, 'linked') };
       } catch (error) {
         throw new LibraryServiceError('INVALID_FOLDER_NAME', { cause: error });
       }
@@ -109,11 +109,11 @@ export const ignoreRulesLinkedIngestionDomain: IgnoreRulesLinkedIngestionPublic 
     return { ...rule, pattern: normalizedPattern };
   },
 
-  normalizeExplicitIgnorePath(this: LibraryServiceHost, relativePath: string, allowRoot = false): string {
+  normalizeExplicitIgnorePath(this: LibraryServiceHost, relativePath: string, locationKind: 'managed' | 'linked', allowRoot = false): string {
     const trimmed = relativePath.trim().normalize('NFC').replaceAll('\\', '/');
     if (allowRoot && trimmed === '') return '';
     try {
-      return normalizeRelativeAssetPath(trimmed);
+      return normalizeRelativeAssetPath(trimmed, locationKind);
     } catch (error) {
       throw new LibraryServiceError('INVALID_FOLDER_NAME', { cause: error });
     }
@@ -159,7 +159,7 @@ export const ignoreRulesLinkedIngestionDomain: IgnoreRulesLinkedIngestionPublic 
     if (!presence.explicitIgnored && (locationKind !== 'managed' || !presence.gitignoreIgnored)) {
       return false;
     }
-    const normalized = this.normalizeExplicitIgnorePath(relativePath, locationKind === 'linked');
+    const normalized = this.normalizeExplicitIgnorePath(relativePath, locationKind, locationKind === 'linked');
     const row = this.prepareCached<{ get(...parameters: unknown[]): unknown }>(
       openLibrary,
       `SELECT 1 FROM explicit_ignored_paths
@@ -199,7 +199,7 @@ export const ignoreRulesLinkedIngestionDomain: IgnoreRulesLinkedIngestionPublic 
     }
     const normalized = this.normalizeExplicitIgnorePath(
       relativePath,
-      false,
+      locationKind,
     );
     // Serpent-4bdd26: this runs once per enumerated file on every refresh;
     // a per-call .prepare() recompiled the 4-way UNION each time (measured
@@ -370,7 +370,7 @@ export const ignoreRulesLinkedIngestionDomain: IgnoreRulesLinkedIngestionPublic 
   ): string | undefined {
     const normalized = pathKind === 'extension'
       ? relativePath.trim().replace(/^\.+/u, '').toLowerCase()
-      : this.normalizeExplicitIgnorePath(relativePath, false);
+      : this.normalizeExplicitIgnorePath(relativePath, locationKind);
     if (!normalized) return undefined;
     if (pathKind === 'extension') return `*.${normalized}`;
     const suffix = pathKind === 'folder' ? '/' : '';
@@ -635,6 +635,7 @@ export const ignoreRulesLinkedIngestionDomain: IgnoreRulesLinkedIngestionPublic 
       ? input.relativePath.trim().replace(/^\.+/u, '').toLowerCase()
       : this.normalizeExplicitIgnorePath(
         input.relativePath,
+        input.locationKind,
         input.locationKind === 'linked' && input.pathKind === 'folder',
       );
     if (input.pathKind === 'extension' && (relativePath.length === 0 || relativePath.includes('/') || relativePath.includes('\\'))) {
@@ -740,7 +741,7 @@ export const ignoreRulesLinkedIngestionDomain: IgnoreRulesLinkedIngestionPublic 
   },
 
   linkedPathIsIgnored(this: LibraryServiceHost, relativePath: string, rules: LinkedFolderRule[]): boolean {
-    const normalizedPath = normalizeRelativeAssetPath(relativePath);
+    const normalizedPath = normalizeRelativeAssetPath(relativePath, 'linked');
     if (isAlwaysIgnoredAssetPath(normalizedPath)) return true;
     let matches = this.linkedRuleMatchers.get(rules);
     if (!matches) {
@@ -813,11 +814,11 @@ export const ignoreRulesLinkedIngestionDomain: IgnoreRulesLinkedIngestionPublic 
           if (canPrune) continue;
           const hidden = assetsHidden || explicitlyIgnored?.(childRelative, 'folder') === true;
           if (hidden && !onDirectory) continue;
-          onDirectory?.(normalizeRelativeAssetPath(childRelative));
+          onDirectory?.(normalizeRelativeAssetPath(childRelative, 'linked'));
           visit(path.join(directoryPath, child.name), childRelative, hidden);
           continue;
         }
-        if (!child.isFile() || assetsHidden) continue;
+        if (!child.isFile() || assetsHidden || isAlwaysIgnoredAssetPath(child.name)) continue;
         const childPath = path.join(directoryPath, child.name);
         let stat: BigIntStats | Stats;
         try {
@@ -843,7 +844,7 @@ export const ignoreRulesLinkedIngestionDomain: IgnoreRulesLinkedIngestionPublic 
         if (!stat.isFile()) continue;
         let normalized: string;
         try {
-          normalized = normalizeRelativeAssetPath(childRelative);
+          normalized = normalizeRelativeAssetPath(childRelative, 'linked');
         } catch (error) {
           throw new LibraryServiceError('INVALID_IMPORT_SOURCE', { cause: error });
         }
@@ -1100,13 +1101,13 @@ export const ignoreRulesLinkedIngestionDomain: IgnoreRulesLinkedIngestionPublic 
       folder.absolute_root_path,
       written,
     );
-    const identities = new Set(written.map(portablePathIdentity));
+    const identities = new Set(written.map(linkedPathIdentity));
     const assets = this.listAssets({
       libraryId: input.libraryId,
       folderId: input.linkedFolderId,
       recursive: true,
     }).filter((asset) =>
-      identities.has(portablePathIdentity(asset.relativeFilePath)),
+      identities.has(linkedPathIdentity(asset.relativeFilePath)),
     );
     let sourceRetainedCount = 0;
     if (assets.length === written.length) {
@@ -1179,7 +1180,7 @@ export const ignoreRulesLinkedIngestionDomain: IgnoreRulesLinkedIngestionPublic 
         if (!stat.isFile() || stat.isSymbolicLink()) continue;
         const assetId = randomUUID();
         const revisionId = randomUUID();
-        const pathIdentity = portablePathIdentity(relativePath);
+        const pathIdentity = linkedPathIdentity(relativePath);
         insertAsset.run(
           assetId,
           linkedFolderId,

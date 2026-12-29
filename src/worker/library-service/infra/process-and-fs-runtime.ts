@@ -472,7 +472,7 @@ export function normalizeWatcherRelativePath(filename: string | Buffer | null): 
   const value = Buffer.isBuffer(filename) ? filename.toString('utf8') : filename;
   if (value.length === 0 || value.includes('\0') || value.trim() !== value) return undefined;
   try {
-    return normalizeRelativeAssetPath(value);
+    return normalizeRelativeAssetPath(value, 'linked');
   } catch {
     // Recursive fs.watch filenames are advisory. Any ambiguous or unsafe
     // value must fall back to the linked-root reconciliation, never widen the

@@ -95,6 +95,24 @@ describe('library path rules', () => {
   });
 });
 
+describe('linked asset path rules', () => {
+  it('allows literal colons only in macOS linked names', () => {
+    const name = 'Photo : Grain/Scan : 01.jpg';
+    expect(() => normalizeRelativeAssetPath(name)).toThrow(LibraryInputError);
+    if (process.platform === 'darwin') {
+      expect(normalizeRelativeAssetPath(name, 'linked')).toBe(name);
+    } else {
+      expect(() => normalizeRelativeAssetPath(name, 'linked')).toThrow(LibraryInputError);
+    }
+  });
+
+  it('still rejects unsafe linked paths', () => {
+    for (const name of ['../Art : 1', '/Art : 1', 'C:/outside', 'C:\\outside', 'file:///outside', 'A : B/../../outside', 'Art : *.png']) {
+      expect(() => normalizeRelativeAssetPath(name, 'linked')).toThrow(LibraryInputError);
+    }
+  });
+});
+
 describe('managed asset path rules', () => {
   it('normalizes portable relative paths to database separators', () => {
     expect(normalizeRelativeAssetPath('UI\\Buttons\\primary.png')).toBe(

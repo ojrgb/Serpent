@@ -12,7 +12,7 @@ import { CUSTOM_ASSET_COVER_GENERATOR_VERSION } from '../../imported-thumbnail-p
 import { type AssetSummaryRow, LibraryServiceError, type ManagedFolderRow, type OpenLibrary, serviceError } from '../infra/domain-models-and-errors';
 import { linkedAssetIsDirectChild, linkedAssetIsUnderDirectory } from '../../../shared/linked-folder-tree';
 import { LibraryServiceState } from '../service-core';
-import { normalizeAbsolutePath, normalizeFolderName, portablePathIdentity } from '../../library-rules';
+import { normalizeAbsolutePath, normalizeFolderName, linkedPathIdentity } from '../../library-rules';
 import { type BigIntStats, lstatSync, realpathSync } from 'node:fs';
 import { pathIsWithin } from '../../path-utils';
 import { normalizeSearchText } from '../../search-query';
@@ -1166,7 +1166,7 @@ export const imageSequenceLinkedImportDomain: ImageSequenceLinkedImportPublic & 
         for (const entry of entries) {
           const assetId = randomUUID();
           const revisionId = randomUUID();
-          const assetPathIdentity = portablePathIdentity(entry.relativePath);
+          const assetPathIdentity = linkedPathIdentity(entry.relativePath);
           insertAsset.run(
             assetId,
             folderId,
