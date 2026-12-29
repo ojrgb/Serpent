@@ -71,6 +71,7 @@ export type MetadataSaveFields = {
 };
 
 export type UseInspectorAssetMetadataResult = {
+  setDescriptionEditing: (editing: boolean) => void;
   loadMetadata: () => Promise<void>;
   loadAiContentForAsset: (assetId: string) => Promise<void>;
   saveMetadata: (fields: MetadataSaveFields) => Promise<void>;
@@ -109,6 +110,18 @@ export function useInspectorAssetMetadata({
   const { locale } = useLocale();
   const metadataSaveQueueRef = useRef<Promise<void>>(Promise.resolve());
 
+  // A delayed palette or metadata refresh can arrive between typing and
+  // blur. Keep updating the cache, but leave this asset's draft intact.
+  const descriptionDraftAssetId = useRef<string | undefined>(undefined);
+  const setDescriptionEditing = useCallback((editing: boolean) => {
+    descriptionDraftAssetId.current = editing ? selectedAssetId : undefined;
+  }, [selectedAssetId]);
+  useEffect(() => {
+    if (descriptionDraftAssetId.current !== selectedAssetId) {
+      descriptionDraftAssetId.current = undefined;
+    }
+  }, [selectedAssetId]);
+
   const applyLoadedMetadata = useCallback(
     (targetAssetId: string, metadata: AssetMetadataResult) => {
       metadataByAssetRef.current.set(targetAssetId, metadata);
@@ -125,8 +138,10 @@ export function useInspectorAssetMetadata({
         metadata.description,
         ai?.description,
       );
-      setEditDescription(description.value);
-      setDescriptionIsAi(description.fromAi);
+      if (descriptionDraftAssetId.current !== targetAssetId) {
+        setEditDescription(description.value);
+        setDescriptionIsAi(description.fromAi);
+      }
       setEditRating(metadata.rating);
       setEditFavorite(metadata.favorite);
       setEditSourceUrl(metadata.sourcePageUrl ?? "");
@@ -196,7 +211,7 @@ export function useInspectorAssetMetadata({
           rating != null;
         if (!hasContent) {
           setAiContent(null);
-          if (selectedAssetIdsRef.current.length < 2) {
+          if (selectedAssetIdsRef.current.length < 2 && descriptionDraftAssetId.current !== assetId) {
             const human =
               metadataByAssetRef.current.get(assetId)?.description ?? "";
             const resolved = resolveInspectorDescription(human, undefined);
@@ -213,7 +228,7 @@ export function useInspectorAssetMetadata({
           ...(modelVersion ? { modelVersion } : {}),
         };
         setAiContent(next);
-        if (selectedAssetIdsRef.current.length < 2) {
+        if (selectedAssetIdsRef.current.length < 2 && descriptionDraftAssetId.current !== assetId) {
           const human =
             metadataByAssetRef.current.get(assetId)?.description ?? "";
           const resolved = resolveInspectorDescription(
@@ -385,6 +400,7 @@ export function useInspectorAssetMetadata({
   );
 
   return {
+    setDescriptionEditing,
     loadMetadata,
     loadAiContentForAsset,
     saveMetadata,

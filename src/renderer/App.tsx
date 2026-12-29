@@ -2712,6 +2712,7 @@ function AppInner() {
     loadAiContentForAsset,
     saveMetadata,
     applyLoadedMetadata,
+    setDescriptionEditing,
   } = useInspectorAssetMetadata({
     api: api ?? null,
     library,
@@ -20142,8 +20143,14 @@ function AppInner() {
           onRelinkFolder: (folderId) => void relinkFolder(folderId),
         } : null}
         handleFavoriteToggle={handleFavoriteToggle}
-        handleMetadataDescriptionInput={handleMetadataDescriptionInput}
-        handleMetadataDescriptionSave={handleMetadataDescriptionSave}
+        handleMetadataDescriptionInput={(event) => {
+          setDescriptionEditing(selectedAssetIds.length < 2);
+          handleMetadataDescriptionInput(event);
+        }}
+        handleMetadataDescriptionSave={() => {
+          setDescriptionEditing(false);
+          handleMetadataDescriptionSave();
+        }}
         handleRatingClick={handleRatingClick}
         handleSourceUrlInput={handleSourceUrlInput}
         handleSourceUrlSave={handleSourceUrlSave}

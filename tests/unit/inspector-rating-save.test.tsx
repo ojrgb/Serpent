@@ -65,3 +65,49 @@ it("silences successful rating saves while retaining other saves, failures and b
     expect(shared.setNotice).toHaveBeenCalledTimes(1);
   } finally { await act(() => root.unmount()); }
 });
+
+it("keeps an in-progress description across background refreshes until blur", async () => {
+  const root = createRoot(document.createElement("div"));
+  const metadata = assetMetadataResultSchema.parse({
+    assetId: "one", description: null, rating: 0, favorite: false, palette: null,
+    sourcePageUrl: null, author: null, entityVersion: 6, updatedAt: "2026-01-01T00:00:00Z",
+  });
+  const api = {
+    getAssetMetadata: async () => ({ ok: true, value: metadata }),
+    getAiContent: async () => ({ ok: true, value: { tags: [] } }),
+  } as unknown as SerpentLibraryApi;
+  const setEditDescription = vi.fn();
+  const setEditRating = vi.fn();
+  let inspector: ReturnType<typeof useInspectorAssetMetadata>;
+  function Harness() {
+    inspector = useInspectorAssetMetadata({
+      api, library: { libraryId: "library", displayPath: "fixture", displayName: "Fixture" },
+      selectedAssetId: "one", selectedAssetIdRef: { current: "one" },
+      selectedAssetIdsRef: { current: ["one"] }, assetMetadata: metadata,
+      metadataByAssetRef: { current: new Map([["one", metadata]]) },
+      metadataConflictAssetIdsRef: { current: new Set<string>() },
+      aiContentRef: { current: null }, setAiContent: vi.fn(), setDescriptionIsAi: vi.fn(),
+      setEditDescription, setEditRating, setEditFavorite: vi.fn(), setEditSourceUrl: vi.fn(),
+      setEditAuthor: vi.fn(), setAssetMetadata: vi.fn(), setVersionConflict: vi.fn(),
+      setAssets: vi.fn(), setTrashedAssets: vi.fn(), setNotice: vi.fn(), setError: vi.fn(),
+    });
+    return null;
+  }
+  try {
+    await act(() => root.render(createElement(LocaleProvider, null, createElement(Harness))));
+    setEditDescription.mockClear();
+    setEditRating.mockClear();
+    await act(async () => {
+      inspector.setDescriptionEditing(true);
+      inspector.applyLoadedMetadata("one", { ...metadata, rating: 4 });
+      await inspector.loadAiContentForAsset("one");
+    });
+    expect(setEditDescription).not.toHaveBeenCalled();
+    expect(setEditRating).toHaveBeenCalledWith(4);
+    act(() => {
+      inspector.setDescriptionEditing(false);
+      inspector.applyLoadedMetadata("one", { ...metadata, description: "Saved" });
+    });
+    expect(setEditDescription).toHaveBeenCalledWith("Saved");
+  } finally { await act(() => root.unmount()); }
+});
