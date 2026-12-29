@@ -240,7 +240,7 @@ export const ZoomableImage = forwardRef<
         }
       }
     },
-    [],
+    [liveVideoRef],
   );
 
   const {

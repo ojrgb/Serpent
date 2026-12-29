@@ -96,10 +96,14 @@ export function useLivePhotoPlayback(liveUrl: string | undefined) {
     }
   }, []);
 
-  useEffect(() => {
-    clearHoldTimer();
+  // Reset before React commits a new source with the previous photo's playback.
+  const [playbackUrl, setPlaybackUrl] = useState(liveUrl);
+  if (playbackUrl !== liveUrl) {
+    setPlaybackUrl(liveUrl);
     setPlayback("idle");
-  }, [liveUrl, clearHoldTimer]);
+  }
+
+  useEffect(() => clearHoldTimer, [liveUrl, clearHoldTimer]);
 
   useEffect(() => {
     const video = videoRef.current;
