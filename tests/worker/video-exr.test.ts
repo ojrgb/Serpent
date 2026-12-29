@@ -1062,7 +1062,7 @@ describe('video (ffprobe + ffmpeg)', () => {
           };
         }
         const outPath = args[args.length - 1];
-        if (args.includes('h264_videotoolbox') && args.includes('lavfi')) {
+        if (args.includes('h264_videotoolbox') && args.includes('rawvideo')) {
           return { stdout: Buffer.alloc(0), stderr: 'VideoToolbox probe failed', exitCode: 1 };
         }
         if (outPath && (outPath.endsWith('.mp4') || outPath.endsWith('.webm') || outPath.endsWith('.jpg') || outPath.endsWith('.json'))) {
@@ -1185,7 +1185,7 @@ describe('video (ffprobe + ffmpeg)', () => {
         if (command === '/fake/ffprobe' || command.includes('ffprobe')) {
           return { stdout: Buffer.from(CANNED_FFPROBE_JSON, 'utf-8'), stderr: '', exitCode: 0 };
         }
-        if (args.includes('testsrc2=size=128x72:rate=12:duration=0.25')) {
+        if (args.includes('rawvideo')) {
           return { stdout: Buffer.alloc(0), stderr: '', exitCode: 0 };
         }
         if (args.includes('libopenh264')) {
@@ -1213,7 +1213,7 @@ describe('video (ffprobe + ffmpeg)', () => {
 
     expect(service.getCurrentArtifact(created.libraryId, asset.assetId, 'webm_proxy'))
       .toMatchObject({ status: 'failed', mimeType: 'video/mp4' });
-    expect(capturedSpawnArgs.some((call) => call.args.includes('testsrc2=size=128x72:rate=12:duration=0.25')))
+    expect(capturedSpawnArgs.some((call) => call.args.includes('rawvideo')))
       .toBe(true);
     expect(capturedSpawnArgs.some((call) => call.args.includes('libopenh264') && !call.args.includes('-frames:v')))
       .toBe(true);
@@ -1372,7 +1372,7 @@ describe('video (ffprobe + ffmpeg)', () => {
             exitCode: 0,
           };
         }
-        if (args.includes('lavfi')) {
+        if (args.includes('rawvideo')) {
           const probeOutputPath = args[args.length - 1]!;
           mkdirSync(path.dirname(probeOutputPath), { recursive: true });
           writeFileSync(probeOutputPath, Buffer.from('valid-one-frame-probe'));

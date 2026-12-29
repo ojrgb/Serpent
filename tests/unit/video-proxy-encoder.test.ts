@@ -13,6 +13,12 @@ describe('video proxy encoder listing', () => {
     expect(listedH264ProxyEncoders(available)).toEqual(['h264_videotoolbox', 'libopenh264']);
     expect(encoderUsesHardwareName('h264_videotoolbox')).toBe(true);
     expect(encoderUsesHardwareName('libopenh264')).toBe(false);
-    expect(ffmpegOneFrameEncodeArgs('h264_videotoolbox', '/tmp/probe.mp4')).toContain('h264_videotoolbox');
+  });
+
+  it('uses a raw frame supported by the bundled FFmpeg for the encoder probe', () => {
+    const args = ffmpegOneFrameEncodeArgs('h264_videotoolbox', '/tmp/frame.yuv', '/tmp/probe.mp4');
+    expect(args).toEqual(expect.arrayContaining(['rawvideo', '128x72', '/tmp/frame.yuv', 'h264_videotoolbox']));
+    expect(args).not.toContain('lavfi');
+    expect(args.at(-1)).toBe('/tmp/probe.mp4');
   });
 });

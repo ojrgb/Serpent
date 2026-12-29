@@ -759,7 +759,7 @@ export const videoTranscodeRawDecodeDomain: VideoTranscodeRawDecodeInternal & Th
 
   /**
    * Listing an encoder in `ffmpeg -encoders` is not a capability proof.
-   * Probe a 1-frame lavfi encode and keep the first H.264 encoder that writes
+   * Probe a single-frame encode and keep the first H.264 encoder that writes
    * a non-empty file. If none works, proxy generation fails without trying VP9.
    */
     async probeVideoProxyEncoder(this: LibraryServiceHost, 
@@ -784,6 +784,9 @@ export const videoTranscodeRawDecodeDomain: VideoTranscodeRawDecodeInternal & Th
 
     const probeRoot = mkdtempSync(path.join(tmpdir(), 'serpent-proxy-encoder-'));
     try {
+      // The bundled FFmpeg omits lavfi. Feed it one neutral YUV420 frame.
+      const framePath = path.join(probeRoot, 'frame.yuv');
+      writeFileSync(framePath, Buffer.alloc(128 * 72 * 3 / 2, 128));
       for (const candidate of listed) {
         const outputPath = path.join(probeRoot, `${candidate}.mp4`);
         let encodeOk = false;
@@ -791,7 +794,7 @@ export const videoTranscodeRawDecodeDomain: VideoTranscodeRawDecodeInternal & Th
         try {
           const result = await this.runFfmpeg(
             ffmpegPath,
-            ffmpegOneFrameEncodeArgs(candidate, outputPath),
+            ffmpegOneFrameEncodeArgs(candidate, framePath, outputPath),
             { signal: execution.signal },
           );
           encodeOk = result.exitCode === 0
