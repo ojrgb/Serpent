@@ -84,9 +84,13 @@ test('uses the shared search and tag expressions to filter real asset cards', as
     await expect(assetCard).toHaveCount(0);
     await searchBox.fill('tag=角色');
     await expect(assetCard).toBeVisible();
-    await expect.poll(() => window.evaluate(() => window.localStorage.getItem('serpent.search-history.v1'))).toContain('tag=角色');
+    // Both saved queries start with the same term. Wait for the exact one.
+    await expect.poll(() => window.evaluate(() => {
+      const history = JSON.parse(window.localStorage.getItem('serpent.search-history.v1') ?? '{}') as Record<string, string[]>;
+      return Object.values(history).flat();
+    })).toContain('tag=角色');
     await searchBox.fill('tag=角');
-    await expect(window.locator('.search-history-item').filter({ hasText: 'tag=角色' })).toBeVisible();
+    await expect(window.getByRole('option', { name: 'tag=角色', exact: true })).toBeVisible();
     await searchBox.evaluate((input: HTMLInputElement) => input.setSelectionRange(input.value.length, input.value.length));
     await searchBox.press('ArrowLeft');
     await expect.poll(() => searchBox.evaluate((input: HTMLInputElement) => input.selectionStart)).toBe(4);

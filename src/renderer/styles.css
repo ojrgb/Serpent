@@ -2517,7 +2517,9 @@ body.platform-darwin .app-shell.left-collapsed .toolbar-workspace-cluster {
   contain-intrinsic-block-size: auto var(--shell-control-height);
 }
 
+/* Keep an active drop target hit-testable when the insertion line clears. */
 .nav-item-row:focus-within,
+.nav-item-row:has(> .nav-row.is-drop-target),
 .nav-item-row[data-insert-edge] {
   content-visibility: visible;
 }
