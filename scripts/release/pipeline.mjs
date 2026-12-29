@@ -1,6 +1,7 @@
 #!/usr/bin/env node
 import { spawnSync } from 'node:child_process';
-import { existsSync, readFileSync, renameSync } from 'node:fs';
+import { existsSync, readFileSync, realpathSync, renameSync } from 'node:fs';
+import { tmpdir } from 'node:os';
 import path from 'node:path';
 
 import {
@@ -18,6 +19,11 @@ const PHASES = ['verify', 'media', 'package', 'e2e', 'make', 'checksums', 'all']
 
 /** @type {Record<string, string>} */
 const pipelineEnv = {};
+// macOS aliases /var to /private/var. Create fixtures under the canonical
+// path so worker path validation and the inputs from os.tmpdir() agree.
+if (process.platform === 'darwin') {
+  pipelineEnv.TMPDIR = realpathSync(tmpdir());
+}
 
 function printUsage() {
   process.stdout.write(
